@@ -155,6 +155,22 @@ cadgen/
 pytest -q
 ```
 
+## DWG mi DXF mi? (önemli)
+
+Program **DXF** dosyalarıyla doğrudan, ek program olmadan çalışır. **DWG**
+dosyaları için DWG formatı tescilli olduğundan ücretsiz **ODA File Converter**
+gereklidir (DWG→DXF çevirir).
+
+- **DXF kullanırsanız:** ODA'ya gerek yok, okuma anında olur. **Önerilen yol.**
+- **DWG kullanmak isterseniz:** ODA File Converter kurun
+  (<https://www.opendesign.com/guestfiles/oda_file_converter>). Kurulu sürümleri
+  otomatik arar; bulunamazsa program sizi bilgilendirir.
+- **Ya da:** DWG'yi BricsCAD'te açıp **DXF** kaydedin (File > Save As > DXF) —
+  bu en kesin ve en hızlı yoldur.
+
+Çıktı da aynı kurala tabidir: ODA kuruluysa `.dwg`, yoksa `.dxf` üretilir
+(program bunu durum penceresinde söyler).
+
 ## Çalışma süresi / takılma sorunu
 
 - Program girdileri okurken **DWG ise** ücretsiz ODA File Converter ile DXF'e
