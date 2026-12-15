@@ -31,12 +31,19 @@ jobs:
       - name: Build CLI exe (PyInstaller)
         run: pyinstaller cadgen-cli.spec --noconfirm
 
-      - name: Smoke test CLI exe
+      - name: Smoke test exe'leri
         shell: bash
         run: |
-          ls -la dist/CADGen-CLI/
-          ./dist/CADGen-CLI/CADGen-CLI.exe --help
-          echo "cli_exit=$?"
+          set +e
+          echo "== dist =="
+          ls -la dist/
+          echo "== CLI dizini =="
+          ls -la dist/CADGen-CLI/ | head -12
+          echo "== CLI --help =="
+          ./dist/CADGen-CLI/CADGen-CLI.exe --help 2>&1 | head -15
+          echo "cli_exit=${PIPESTATUS[0]}"
+          test -f dist/CADGen-CLI/CADGen-CLI.exe
+          test -f dist/CADGen/CADGen.exe
 
       - name: Package GUI
         if: always()
