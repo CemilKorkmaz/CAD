@@ -82,6 +82,8 @@ class App(tk.Tk):
         ttk.Button(btn, text="Çıktıyı Aç", command=self._open_out).pack(side="left")
         self.progress = ttk.Progressbar(btn, mode="determinate")
         self.progress.pack(side="left", fill="x", expand=True, padx=8)
+        ttk.Label(btn, text="Tek buton yeterli: girdileri seç, Çalıştır'a bas.",
+                  foreground="#555").pack(side="right", padx=6)
 
         logf = ttk.LabelFrame(self, text="Durum")
         logf.pack(fill="both", expand=True, **pad)
