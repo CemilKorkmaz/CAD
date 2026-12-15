@@ -2,9 +2,13 @@
 
 Windows'ta DWG giris/cikisi icin ODA File Converter aranir. Bulunamazsa
 program DXF okur/yazar ve uyari verir (kullanici DXF cikisi alir).
+
+Not: DXF girdisi ODA gerektirmez; DWG girdisi icin ODA (veya BricscCAD'ten
+elde edilmis DXF) sarttur.
 """
 from __future__ import annotations
 
+import glob
 import shutil
 import subprocess
 import sys
@@ -12,7 +16,9 @@ from pathlib import Path
 
 import ezdxf
 
-# ODA File Converter'in bilinen kurulum konumlari
+ODA_DOWNLOAD = "https://www.opendesign.com/guestfiles/oda_file_converter"
+
+# Bilinen kurulum konumlari (sabit liste)
 _EDA_PATHS = [
     r"C:\Program Files\ODA\ODAFileConverter\ODAFileConverter.exe",
     r"C:\Program Files\ODA\ODAFileConverter 26.9\ODAFileConverter.exe",
@@ -25,15 +31,55 @@ _EDA_PATHS = [
     r"C:\Program Files (x86)\ODA\ODAFileConverter\ODAFileConverter.exe",
 ]
 
+# Dinamik tarama desenleri: "ODAFileConverter <surum>" klasorlerini yakalar
+_EDA_GLOBS = [
+    r"C:\Program Files\ODA*\**\ODAFileConverter.exe",
+    r"C:\Program Files\ODA\**\ODAFileConverter.exe",
+    r"C:\Program Files (x86)\ODA*\**\ODAFileConverter.exe",
+    r"C:\Program Files (x86)\ODA\**\ODAFileConverter.exe",
+]
+
+
+def _oda_bulunamadi_mesaji() -> str:
+    return (
+        "DWG dosyasi okunamadi: ODA File Converter bulunamadi.\n\n"
+        "Cozum 1 (en kolayi): DWG dosyasini BricsCAD'te acip DXF olarak kaydedin\n"
+        "  (File > Save As > DXF), sonra programda DXF dosyasini secin.\n\n"
+        "Cozum 2: ODA File Converter kurun (ucretsiz, tek kurulum):\n"
+        f"  {ODA_DOWNLOAD}\n"
+        "  Kurduktan sonra programi yeniden baslatin; ODA otomatik bulunur."
+    )
+
 
 def find_oda() -> str | None:
-    """ODA File Converter yurutulebilirini dondurur (yoksa None)."""
-    exe = shutil.which("ODAFileConverter")
-    if exe:
-        return exe
+    """ODA File Converter yurutulebilirini dondurur (yoksa None).
+
+    PATH, sabit yollar ve Program Files/ODA* klasorlerini (tum sürümler) tarar.
+    """
+    for ad in ("ODAFileConverter", "ODAFileConverter.exe"):
+        exe = shutil.which(ad)
+        if exe:
+            return exe
     for p in _EDA_PATHS:
         if Path(p).exists():
             return p
+    for pat in _EDA_GLOBS:
+        try:
+            hits = sorted(glob.glob(pat, recursive=True))
+        except Exception:
+            hits = []
+        if hits:
+            return hits[0]
+    # son care: where komutu (cmd)
+    if sys.platform == "win32":
+        try:
+            r = subprocess.run(["where", "ODAFileConverter.exe"], capture_output=True,
+                               timeout=20)
+            line = (r.stdout or b"").decode("utf-8", "replace").splitlines()
+            if line and line[0].strip():
+                return line[0].strip()
+        except Exception:
+            pass
     return None
 
 
@@ -51,11 +97,7 @@ def convert(src: str | Path, dst_dir: str | Path) -> Path:
         return out
     oda = find_oda()
     if oda is None:
-        raise RuntimeError(
-            "DWG dosyasi okunamadi: ODA File Converter bulunamadi. "
-            "Lutfen girdi dosyasini DXF olarak kaydedip tekrar deneyin "
-            "(veya ODA File Converter kurun: https://www.opendesign.com/guestfiles/oda_file_converter)"
-        )
+        raise RuntimeError(_oda_bulunamadi_mesaji())
     # ODAFileConverter <input_folder> <output_folder> <output_version> <output_type> <recurse> <audit> [filter]
     cmd = [
         oda, str(src.parent), str(dst_dir),

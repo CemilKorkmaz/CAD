@@ -26,6 +26,14 @@ CADGen — referans BricsCAD projesinden öğrenip mimari projeye **7 ayrı disi
 - **Grafik sürüm** (`CADGen.exe` / `CADGen.app`): dosya seç → **Çalıştır**'a bas. **Bunu kullanın.**
 - **CLI** (komut satırı): aynı motorun script/otomasyon hâli; günlük kullanımda gerekmez.
 
+## DWG için ek program gerekir (DXF gerektirmez)
+
+- **DXF** girdi: ek program yok, anında çalışır — önerilen yol.
+- **DWG** girdi: DWG tescilli olduğundan ücretsiz **ODA File Converter** gerekir
+  (otomatik aranır, kurulu sürümler bulunur). Yoksa program bunu söyler.
+- **En kesin yol:** DWG'yi BricsCAD'te açıp **DXF** kaydedin (File > Save As > DXF).
+- Çıktı: ODA kuruluysa `.dwg`, değilse `.dxf` üretilir (ekranda belirtilir).
+
 ## Bu sürümde
 
 - Tek dosya Windows exe + macOS `.app` paketi

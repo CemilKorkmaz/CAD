@@ -150,11 +150,18 @@ class App(tk.Tk):
             from . import dwgio
             girdi_dwg = (Path(ref).suffix.lower() == ".dwg"
                          or Path(arch).suffix.lower() == ".dwg")
-            if girdi_dwg and dwgio.find_oda() is None:
-                self.log.insert("end",
-                    "[UYARI] Girdi DWG ama ODA File Converter bulunamadi.\n"
-                    "  -> DWG acilamayacak; lutfen dosyayi DXF olarak kaydedip tekrar deneyin.\n"
-                    "  (ODA: https://www.opendesign.com/guestfiles/oda_file_converter)\n")
+            oda = dwgio.find_oda()
+            if girdi_dwg:
+                if oda:
+                    self.log.insert("end", f"  ODA bulundu: {oda}\n")
+                else:
+                    self.log.insert("end",
+                        "[UYARI] Girdi DWG ama ODA File Converter bulunamadi.\n"
+                        "  -> DWG acilamayacak. Iki cozum:\n"
+                        "     1) DWG dosyasini BricsCAD'te acip DXF olarak kaydedin "
+                        "(File > Save As > DXF) ve DXF'yi secin. (en kolayi)\n"
+                        "     2) ODA File Converter kurun: "
+                        "https://www.opendesign.com/guestfiles/oda_file_converter\n")
                 self.log.see("end")
         except Exception:
             pass
