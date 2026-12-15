@@ -38,15 +38,27 @@ Her disiplin çıktısı **tam pakettir**:
 
 ## Kurulum ve çalıştırma
 
-### 1) Hazır exe (önerilen) — Release sayfasından
+### 1) Hazır sürüm (önerilen) — Release sayfasından
 
 GitHub sayfasında **Releases** (sağda veya üst menü) → en güncel sürüm →
-dosyaları indir:
+işletim sisteminize göre indir:
 
-| Dosya | Ne işe yarar |
-|---|---|
-| **CADGen.exe** | **Grafik arayüz — bunu kullanın.** Dosya seç, kural düzenle, Çalıştır'a bas. Klasör gerektirmez, tek dosya. |
-| `CADGen-CLI.exe` | Komut satırı sürümü (script/otomasyon için). Çoğu kullanıcıya gerekmez. |
+| İşletim sistemi | Dosya | Nasıl açılır |
+|---|---|---|
+| **Windows** | **CADGen.exe** | Çift tık. Klasör gerektirmez, tek dosya. |
+| **Windows** (otomasyon) | `CADGen-CLI.exe` | Komut satırı sürümü. |
+| **macOS** | `CADGen-macOS.tar.gz` | Zipten çıkar; aşağıdaki 2 adım. |
+
+**macOS kurulumu** (imzasız indirme uyarısı için):
+
+```bash
+cd ~/Downloads          # tar'i cikardiginiz klasor
+tar -xzf CADGen-macOS.tar.gz
+xattr -dr com.apple.quarantine CADGen.app
+open CADGen.app
+```
+
+Veya `CADGen-macOS.tar.gz` dosyasına Finder'da **sağ tık → Aç**.
 
 Her yeni derleme **otomatik olarak bu sürüme yüklenir** — Actions'e
 girmenize gerek yok. Program tek başına çalışır; **BricsCAD gerekmez**.

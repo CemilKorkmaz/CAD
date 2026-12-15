@@ -1,4 +1,4 @@
-name: Windows exe build
+name: Build & Release (Windows exe + macOS app)
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
   actions: write
 
 jobs:
-  build-exe:
+  build-windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -61,8 +61,53 @@ jobs:
           name: CADGen-Windows-CLI
           path: dist/CADGen-CLI.exe
 
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Tests
+        run: pytest -q
+
+      - name: Build macOS .app (PyInstaller)
+        run: pyinstaller cadgen-gui.spec --noconfirm
+
+      - name: Paket bilgilerini duzenle
+        run: |
+          python scripts/make_info_plist.py dist/CADGen.app/Contents/Info.plist
+          ls -la dist/CADGen.app/Contents/
+
+      - name: Konsol ikilisi (CLI) + .app tar
+        run: |
+          pyinstaller cadgen-cli.spec --noconfirm
+          cd dist
+          tar -czf CADGen-macOS.tar.gz CADGen.app CADGen-CLI
+          ls -la CADGen-macOS.tar.gz
+
+      - name: Smoke test macCLI
+        run: |
+          ./dist/CADGen-CLI --help | head -12
+          echo "cli_exit=$?"
+
+      - name: Upload macOS app (artifact)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CADGen-macOS
+          path: dist/CADGen-macOS.tar.gz
+
   release:
-    needs: build-exe
+    needs: [build-windows, build-macos]
     if: ${{ success() && github.event_name == 'push' }}
     runs-on: ubuntu-latest
     steps:
@@ -78,10 +123,10 @@ jobs:
             cat RELEASE_NOTES.md >> $GITHUB_OUTPUT
             echo "EOF" >> $GITHUB_OUTPUT
           else
-            echo "body=Otomatik derleme: CADGen.exe (GUI) ve CADGen-CLI.exe (komut satiri)." >> $GITHUB_OUTPUT
+            echo "body=Otomatik derleme." >> $GITHUB_OUTPUT
           fi
 
-      - name: Indir ve yayinla (draft, sadece main)
+      - name: Indir ve yayinla (main icin)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IS_MAIN: ${{ github.ref == 'refs/heads/main' }}
@@ -89,33 +134,47 @@ jobs:
           set -e
           VER="v0.1.0"
           mkdir -p /tmp/rel
-          URL_GUI=$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts \
-                    --jq '.artifacts[] | select(.name=="CADGen-Windows-GUI") | .archive_download_url')
-          URL_CLI=$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts \
-                    --jq '.artifacts[] | select(.name=="CADGen-Windows-CLI") | .archive_download_url')
-          echo "artifact URL'leri alindi"
-          if [ -z "$URL_GUI" ] || [ -z "$URL_CLI" ]; then
-            echo "artifact bulunamadi"; exit 1
-          fi
-          gh api "$URL_GUI" > /tmp/rel/CADGen.exe
-          gh api "$URL_CLI" > /tmp/rel/CADGen-CLI.exe
-          ls -la /tmp/rel/
-          # mevcut release'i guncelle (yoksa olustur)
+          # upload-artifact dosyalari zip olarak saklar; icerigi cikarip gercek
+          # dosyayi release'e yuklemeliyiz (aksi halde CADGen.exe bir zip olur).
+          fetch() {
+            url=$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts \
+                  --jq --arg n "$1" '.artifacts[] | select(.name==$n) | .archive_download_url')
+            if [ -z "$url" ]; then echo "artifact yok: $1"; return 1; fi
+            gh api "$url" > "/tmp/rel/$1.zip"
+            mkdir -p "/tmp/rel/$1.d"
+            if unzip -o -q "/tmp/rel/$1.zip" -d "/tmp/rel/$1.d"; then
+              inner=$(ls -1 "/tmp/rel/$1.d" | head -1)
+              cp "/tmp/rel/$1.d/$inner" "$2"
+            else
+              cp "/tmp/rel/$1.zip" "$2"
+            fi
+            ls -la "$2"
+          }
+          fetch CADGen-Windows-GUI /tmp/rel/CADGen.exe
+          fetch CADGen-Windows-CLI /tmp/rel/CADGen-CLI.exe
+          fetch CADGen-macOS /tmp/rel/CADGen-macOS.tar.gz
+          echo "== dosya turleri =="
+          file /tmp/rel/CADGen.exe /tmp/rel/CADGen-CLI.exe /tmp/rel/CADGen-macOS.tar.gz || true
+
           if gh release view "$VER" >/dev/null 2>&1; then
-            gh release delete-asset "$VER" CADGen.exe --yes || true
-            gh release delete-asset "$VER" CADGen-CLI.exe --yes || true
+            for a in CADGen.exe CADGen-CLI.exe CADGen-macOS.tar.gz; do
+              gh release delete-asset "$VER" "$a" --yes || true
+            done
           else
             gh release create "$VER" --title "CADGen $VER — otomatik tesisat çizim üretici" \
-               --notes "${{ steps.notes.outputs.body }}" || true
+               --notes "${{ steps.notes.outputs.body }}"
           fi
-          # main degilse draft olarak ac (brans calismalari karismasin)
+
+          # main degilse draft ac (brans calismalari karismasin)
           if [ "$IS_MAIN" != "true" ]; then
             gh release create "$VER-${GITHUB_REF_NAME//\//-}" \
                --title "CADGen ${VER} (${GITHUB_REF_NAME})" --draft \
                --notes "${{ steps.notes.outputs.body }}" || true
           fi
+
           gh release upload "$VER" /tmp/rel/CADGen.exe --clobber
           gh release upload "$VER" /tmp/rel/CADGen-CLI.exe --clobber
+          gh release upload "$VER" /tmp/rel/CADGen-macOS.tar.gz --clobber
           echo "Release yayinlandi: https://github.com/$GITHUB_REPOSITORY/releases/tag/$VER"
 
   test-linux:
