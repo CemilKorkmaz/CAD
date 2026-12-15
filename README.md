@@ -43,9 +43,9 @@ Her disiplin çıktısı **tam pakettir**:
 1. GitHub sayfası → **Actions** sekmesi → *Windows exe build* → en son **başarılı**
    çalışmaya tıklayın.
 2. Sayfanın altındaki **Artifacts** bölümünden
-   `CADGen-Windows-GUI.zip` (grafik arayüz) ve/veya `CADGen-Windows-CLI.zip`
-   (komut satırı) indirin.
-3. Zip'i açıp **CADGen.exe**'yi çift tıklayın.
+   `CADGen-Windows-GUI` (tek dosya **CADGen.exe**) ve/veya
+   `CADGen-Windows-CLI` (tek dosya **CADGen-CLI.exe**) indirin.
+3. **CADGen.exe**'yi çift tıklayın. Klasör gerektirmez, tek dosyadır.
 
 Program tek başına çalışır; **BricsCAD ya da başka bir CAD programı gerekmez**.
 (Artifact'lar GitHub'ta 90 gün tutulur; daha kalıcı isterseniz kendi
@@ -71,8 +71,8 @@ python -m cadgen --gui
 
 ```bash
 pip install -e ".[dev]"
-pyinstaller cadgen-gui.spec --noconfirm    # dist/CADGen/CADGen.exe
-pyinstaller cadgen-cli.spec --noconfirm    # dist/CADGen-CLI/CADGen-CLI.exe
+pyinstaller cadgen-gui.spec --noconfirm    # dist/CADGen.exe
+pyinstaller cadgen-cli.spec --noconfirm    # dist/CADGen-CLI.exe
 ```
 
 ## Kullanım (GUI)

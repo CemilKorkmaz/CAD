@@ -35,41 +35,26 @@ jobs:
         shell: bash
         run: |
           set +e
-          echo "== dist =="
           ls -la dist/
-          echo "== CLI dizini =="
-          ls -la dist/CADGen-CLI/ | head -12
           echo "== CLI --help =="
-          ./dist/CADGen-CLI/CADGen-CLI.exe --help 2>&1 | head -15
+          ./dist/CADGen-CLI.exe --help 2>&1 | head -20
           echo "cli_exit=${PIPESTATUS[0]}"
-          test -f dist/CADGen-CLI/CADGen-CLI.exe
-          test -f dist/CADGen/CADGen.exe
+          test -f dist/CADGen.exe
+          test -f dist/CADGen-CLI.exe
 
-      - name: Package GUI
-        if: always()
-        run: |
-          cd dist
-          7z a -mx=9 CADGen-GUI.zip CADGen
-
-      - name: Package CLI
-        if: always()
-        run: |
-          cd dist
-          7z a -mx=9 CADGen-CLI.zip CADGen-CLI
-
-      - name: Upload GUI artifact
+      - name: Upload GUI exe
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: CADGen-Windows-GUI
-          path: dist/CADGen-GUI.zip
+          path: dist/CADGen.exe
 
-      - name: Upload CLI artifact
+      - name: Upload CLI exe
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: CADGen-Windows-CLI
-          path: dist/CADGen-CLI.zip
+          path: dist/CADGen-CLI.exe
 
   test-linux:
     runs-on: ubuntu-latest
