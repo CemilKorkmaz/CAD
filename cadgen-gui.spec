@@ -10,7 +10,7 @@ block_cipher = None
 
 a = Analysis(
     ["launcher/gui.py"],
-    pathex=[],
+    pathex=["."],
     binaries=[],
     datas=[],
     hiddenimports=collect_submodules("cadgen") + ["tkinter", "tkinter.ttk"],
