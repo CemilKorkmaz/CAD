@@ -32,26 +32,33 @@ jobs:
         run: pyinstaller cadgen-cli.spec --noconfirm
 
       - name: Smoke test CLI exe
-        shell: cmd
-        run: dist\CADGen-CLI\CADGen-CLI.exe --help
+        shell: bash
+        run: |
+          ls -la dist/CADGen-CLI/
+          ./dist/CADGen-CLI/CADGen-CLI.exe --help
+          echo "cli_exit=$?"
 
       - name: Package GUI
+        if: always()
         run: |
           cd dist
           7z a -mx=9 CADGen-GUI.zip CADGen
 
       - name: Package CLI
+        if: always()
         run: |
           cd dist
           7z a -mx=9 CADGen-CLI.zip CADGen-CLI
 
       - name: Upload GUI artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: CADGen-Windows-GUI
           path: dist/CADGen-GUI.zip
 
       - name: Upload CLI artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: CADGen-Windows-CLI
