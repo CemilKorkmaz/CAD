@@ -149,8 +149,8 @@ jobs:
           # upload-artifact dosyalari zip olarak saklar; icerigi cikarip gercek
           # dosyayi release'e yuklemeliyiz (aksi halde CADGen.exe bir zip olur).
           fetch() {
-            url=$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts \
-                  --jq --arg n "$1" '.artifacts[] | select(.name==$n) | .archive_download_url')
+            expr=$(printf '.artifacts[] | select(.name=="%s") | .archive_download_url' "$1")
+            url=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq "$expr")
             if [ -z "$url" ]; then echo "artifact yok: $1"; return 1; fi
             gh api "$url" > "/tmp/rel/$1.zip"
             mkdir -p "/tmp/rel/$1.d"
