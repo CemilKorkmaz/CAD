@@ -14,3 +14,7 @@ venv/
 # PyInstaller gecici
 *.manifest
 *.spec.bak
+
+# macOS paket ciktilari
+dist/*.app/
+*.tar.gz
