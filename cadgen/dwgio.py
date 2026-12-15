@@ -61,25 +61,53 @@ def convert(src: str | Path, dst_dir: str | Path) -> Path:
         oda, str(src.parent), str(dst_dir),
         "ACAD2018", "DXF", "0", "1", "*.DWG",
     ]
-    subprocess.run(cmd, check=True, capture_output=True)
+    try:
+        r = subprocess.run(cmd, check=True, capture_output=True, timeout=1800)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(
+            "ODA File Converter 30 dakikada bitiremedi. DWG dosyasini BricscCAD'te "
+            "acip DXF olarak kaydedip tekrar deneyin."
+        )
+    except subprocess.CalledProcessError as exc:
+        detay = (exc.stderr or b"").decode("utf-8", "replace")[:400]
+        raise RuntimeError(f"ODA File Converter hata verdi: {detay or 'detay yok'}")
     out = dst_dir / (src.stem + ".dxf")
     if not out.exists():
         raise RuntimeError(f"ODA ciktisi beklenen yolda bulunamadi: {out}")
     return out
 
 
-def load_drawing(path: str | Path, work_dir: str | Path | None = None) -> tuple[ezdxf.document.Drawing, Path]:
+def load_drawing(path: str | Path, work_dir: str | Path | None = None,
+                 progress=None) -> tuple[ezdxf.document.Drawing, Path]:
     """DWG veya DXF okur; DWG ise gecici DXF'e cevirir.
 
-    (doc, gercek_kaynak_yol) dondurur.
+    progress: opsiyonel callback (mesaj: str). (doc, gercek_kaynak_yol) dondurur.
     """
     p = Path(path)
+    try:
+        boyut_mb = p.stat().st_size / 1e6
+    except OSError:
+        boyut_mb = 0.0
+    if progress:
+        progress(f"  dosya: {p.name} ({boyut_mb:.1f} MB)")
     if p.suffix.lower() == ".dwg":
+        oda = find_oda()
+        if progress:
+            if oda:
+                progress(f"  DWG -> DXF donusturuluyor (ODA File Converter bulundu); "
+                         f"bu adim 1-3 dakika surebilir...")
+            else:
+                progress("  ODA File Converter bulunamadi; DXF kuralina geciliyor")
         tmp = Path(work_dir or p.parent) / "_oda_tmp"
         dxf_path = convert(p, tmp)
+        if progress:
+            progress("  donusturulen DXF okunuyor...")
         doc = ezdxf.readfile(dxf_path)
         return doc, p
-    return ezdxf.readfile(p), p
+    if progress:
+        progress("  DXF okunuyor...")
+    doc = ezdxf.readfile(p)
+    return doc, p
 
 
 def save_drawing(doc: ezdxf.document.Drawing, path: str | Path,

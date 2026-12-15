@@ -154,3 +154,15 @@ cadgen/
 ```bash
 pytest -q
 ```
+
+## Çalışma süresi / takılma sorunu
+
+- Program girdileri okurken **DWG ise** ücretsiz ODA File Converter ile DXF'e
+  çevirir; bu adım büyük dosyalarda **1-3 dakika** sürebilir. Ekranın sol
+  altındaki durum penceresinde hangi adımda olduğu yazar
+  ("DWG -> DXF donusturuluyor...", "DXF okunuyor...").
+- Takılma hissi, programın değil; **GUI'yi başka iş parçacığından güncellemekten**
+  kaynaklanıyordu ve düzeltildi. Artık durum penceresi her adımda canlı yazar,
+  ilerleme çubuğu döner.
+- Hâlâ uzun sürerse: girdileri **DXF** olarak kaydedip kullanın (ODA gereksiz,
+  okuma anında gerçekleşir).

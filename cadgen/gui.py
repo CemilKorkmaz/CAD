@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import queue
 import threading
 import tkinter as tk
 from pathlib import Path
@@ -31,7 +32,12 @@ class App(tk.Tk):
         self.disc_vars: dict[str, tk.BooleanVar] = {
             d: tk.BooleanVar(value=True) for d in DEFAULT_DISCIPLINES
         }
+        # Tkinter thread-guvenli: is parcasi kuyruga yazar, ana dongu okur.
+        # (Tkinter nesnelerine baska bir thread'den dokunmak donmelere yol acar.)
+        self._queue: queue.Queue = queue.Queue()
+        self._running = False
         self._build()
+        self.after(100, self._poll_queue)
 
     def _build(self):
         pad = {"padx": 6, "pady": 3}
@@ -76,7 +82,8 @@ class App(tk.Tk):
 
         btn = ttk.Frame(self)
         btn.pack(fill="x", **pad)
-        ttk.Button(btn, text="Çalıştır", command=self._run).pack(side="left")
+        self.run_btn = ttk.Button(btn, text="Çalıştır", command=self._run)
+        self.run_btn.pack(side="left")
         ttk.Button(btn, text="Kural Tablosunu Düzenle (JSON)",
                    command=self._edit_rules).pack(side="left", padx=6)
         ttk.Button(btn, text="Çıktıyı Aç", command=self._open_out).pack(side="left")
@@ -133,7 +140,24 @@ class App(tk.Tk):
             return
         self.log.delete("1.0", "end")
         self.progress["value"] = 0
+        self.progress.configure(mode="indeterminate")
+        self.progress.start(15)
         self._running = True
+        self.run_btn.configure(state="disabled")
+
+        # DWG girdisi secildiyse ODA durumunu onceden bildir (sasirmamasi icin)
+        try:
+            from . import dwgio
+            girdi_dwg = (Path(ref).suffix.lower() == ".dwg"
+                         or Path(arch).suffix.lower() == ".dwg")
+            if girdi_dwg and dwgio.find_oda() is None:
+                self.log.insert("end",
+                    "[UYARI] Girdi DWG ama ODA File Converter bulunamadi.\n"
+                    "  -> DWG acilamayacak; lutfen dosyayi DXF olarak kaydedip tekrar deneyin.\n"
+                    "  (ODA: https://www.opendesign.com/guestfiles/oda_file_converter)\n")
+                self.log.see("end")
+        except Exception:
+            pass
 
         def worker():
             try:
@@ -142,29 +166,45 @@ class App(tk.Tk):
                     rules_path=self.rules_var.get().strip() or None,
                     disciplines=discs, learn=self.learn_var.get(),
                     want_dwg=self.dwg_var.get(),
-                    progress=self._progress,
+                    progress=lambda m, f: self._queue.put(("progress", m, f)),
                 )
-                self.after(0, lambda: self._done(res))
+                self._queue.put(("done", res, None))
             except Exception as exc:
-                self.after(0, lambda: self._error(exc))
+                self._queue.put(("error", None, exc))
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _progress(self, msg: str, frac: float):
-        self.after(0, lambda: (self.log.insert("end", msg + "\n"),
-                               self.log.see("end"),
-                               self.progress.configure(value=frac * 100)))
+    # --- thread-guvenli iletisim: kuyruk -> ana dongu ---
+    def _poll_queue(self):
+        try:
+            while True:
+                kind, payload, extra = self._queue.get_nowait()
+                if kind == "progress":
+                    self.log.insert("end", payload + "\n")
+                    self.log.see("end")
+                elif kind == "done":
+                    self._finish(payload)
+                elif kind == "error":
+                    self._fail(extra)
+        except queue.Empty:
+            pass
+        self.after(100, self._poll_queue)
 
-    def _done(self, res):
+    def _finish(self, res):
         self._running = False
-        self.progress["value"] = 100
-        self.log.insert("end", "\n".join(res.summary_lines()) + "\n")
+        self.run_btn.configure(state="normal")
+        self.progress.stop()
+        self.progress.configure(mode="determinate", value=100)
+        self.log.insert("end", "\n" + "\n".join(res.summary_lines()) + "\n")
         self.log.see("end")
         messagebox.showinfo("Tamamlandı",
                             f"{len(res.output_files)} dosya üretildi:\n{self.out_var.get()}")
 
-    def _error(self, exc):
+    def _fail(self, exc):
         self._running = False
+        self.run_btn.configure(state="normal")
+        self.progress.stop()
+        self.progress.configure(mode="determinate", value=0)
         self.log.insert("end", f"\n[HATA] {exc}\n")
         self.log.see("end")
         messagebox.showerror("Hata", str(exc))
