@@ -13,6 +13,7 @@ import ezdxf
 from . import disciplines as disc
 from . import dwgio
 from .learn import LearnResult, apply_learning, learn_reference
+from .rooms import detect_rooms
 from .rules import Rules, default_rules, load_rules, save_rules
 
 DEFAULT_DISCIPLINES = ["priz", "data", "yangin", "anons", "aydinlatma", "cctv", "zayif"]
@@ -70,11 +71,27 @@ def run_pipeline(reference: str | Path,
         if progress:
             progress(msg, frac)
 
+    def sub(msg: str, frac: float):
+        """Ic asama mesaji: hem kuyruga yaz, hem ilgili orana guncelle."""
+        res.messages.append(msg)
+        if progress:
+            progress(msg, frac)
+
     # 1) girdileri oku
-    report(f"Referans proje okunuyor: {reference}", 0.05)
-    ref_doc, _ = dwgio.load_drawing(reference, work)
-    report(f"Mimari proje okunuyor: {architecture}", 0.15)
-    arch_doc, _ = dwgio.load_drawing(architecture, work)
+    report(f"Referans proje okunuyor: {Path(reference).name}", 0.05)
+    try:
+        ref_doc, _ = dwgio.load_drawing(
+            reference, work, progress=lambda m: sub(m, 0.07))
+    except Exception as exc:
+        res.messages.append(f"[HATA] Referans proje okunamadi: {exc}")
+        raise
+    report(f"Mimari proje okunuyor: {Path(architecture).name}", 0.15)
+    try:
+        arch_doc, _ = dwgio.load_drawing(
+            architecture, work, progress=lambda m: sub(m, 0.22))
+    except Exception as exc:
+        res.messages.append(f"[HATA] Mimari proje okunamadi: {exc}")
+        raise
 
     # 2) kurallar
     base_rules = load_rules(rules_path) if rules_path else default_rules()
@@ -86,6 +103,8 @@ def run_pipeline(reference: str | Path,
     # 3) ogrenme
     if learn:
         report("Referans projeden kurallar ogreniliyor...", 0.30)
+        if progress:
+            sub(f"  oda/plan bilgisi cikariliyor: {len(detect_rooms(ref_doc))} oda bulundu", 0.33)
         lr = learn_reference(ref_doc, base_rules)
         res.learn = lr
         if progress:
@@ -138,6 +157,9 @@ def run_pipeline(reference: str | Path,
         saved = dwgio.save_drawing(out_doc, out_path, want_dwg=want_dwg,
                                    work_dir=work)
         res.output_files.append(saved)
+        if saved.suffix.lower() != ".dwg":
+            sub(f"    (DWG yerine {saved.suffix.upper()} yazildi: ODA File Converter yok)",
+                frac)
         report(f"  -> {saved}  ({len(plan.devices)} cihaz, "
                f"{plan.total_cable_m:.1f} m kablo)", frac)
 
