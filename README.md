@@ -38,18 +38,18 @@ Her disiplin çıktısı **tam pakettir**:
 
 ## Kurulum ve çalıştırma
 
-### 1) Hazır exe (önerilen)
+### 1) Hazır exe (önerilen) — Release sayfasından
 
-1. GitHub sayfası → **Actions** sekmesi → *Windows exe build* → en son **başarılı**
-   çalışmaya tıklayın.
-2. Sayfanın altındaki **Artifacts** bölümünden
-   `CADGen-Windows-GUI` (tek dosya **CADGen.exe**) ve/veya
-   `CADGen-Windows-CLI` (tek dosya **CADGen-CLI.exe**) indirin.
-3. **CADGen.exe**'yi çift tıklayın. Klasör gerektirmez, tek dosyadır.
+GitHub sayfasında **Releases** (sağda veya üst menü) → en güncel sürüm →
+dosyaları indir:
 
-Program tek başına çalışır; **BricsCAD ya da başka bir CAD programı gerekmez**.
-(Artifact'lar GitHub'ta 90 gün tutulur; daha kalıcı isterseniz kendi
-exe'nizi yukarıdaki "Kendi exe'nizi üretmek" adımıyla derleyebilirsiniz.)
+| Dosya | Ne işe yarar |
+|---|---|
+| **CADGen.exe** | **Grafik arayüz — bunu kullanın.** Dosya seç, kural düzenle, Çalıştır'a bas. Klasör gerektirmez, tek dosya. |
+| `CADGen-CLI.exe` | Komut satırı sürümü (script/otomasyon için). Çoğu kullanıcıya gerekmez. |
+
+Her yeni derleme **otomatik olarak bu sürüme yüklenir** — Actions'e
+girmenize gerek yok. Program tek başına çalışır; **BricsCAD gerekmez**.
 
 > **DWG çıktısı için (opsiyonel):** Program, çıktıyı DWG olarak yazmak için
 > ücretsiz **ODA File Converter** kullanır. Kurulu değilse çıktı otomatik

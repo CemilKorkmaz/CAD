@@ -6,6 +6,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Release adiminin calismasi icin gerekli izinler
+permissions:
+  contents: write
+  actions: write
+
 jobs:
   build-exe:
     runs-on: windows-latest
@@ -42,19 +47,76 @@ jobs:
           test -f dist/CADGen.exe
           test -f dist/CADGen-CLI.exe
 
-      - name: Upload GUI exe
+      - name: Upload GUI exe (artifact)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: CADGen-Windows-GUI
           path: dist/CADGen.exe
 
-      - name: Upload CLI exe
+      - name: Upload CLI exe (artifact)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: CADGen-Windows-CLI
           path: dist/CADGen-CLI.exe
+
+  release:
+    needs: build-exe
+    if: ${{ success() && github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build release notes
+        id: notes
+        run: |
+          if [ -f RELEASE_NOTES.md ]; then
+            echo "body<<EOF" >> $GITHUB_OUTPUT
+            cat RELEASE_NOTES.md >> $GITHUB_OUTPUT
+            echo "EOF" >> $GITHUB_OUTPUT
+          else
+            echo "body=Otomatik derleme: CADGen.exe (GUI) ve CADGen-CLI.exe (komut satiri)." >> $GITHUB_OUTPUT
+          fi
+
+      - name: Indir ve yayinla (draft, sadece main)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IS_MAIN: ${{ github.ref == 'refs/heads/main' }}
+        run: |
+          set -e
+          VER="v0.1.0"
+          mkdir -p /tmp/rel
+          URL_GUI=$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts \
+                    --jq '.artifacts[] | select(.name=="CADGen-Windows-GUI") | .archive_download_url')
+          URL_CLI=$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts \
+                    --jq '.artifacts[] | select(.name=="CADGen-Windows-CLI") | .archive_download_url')
+          echo "artifact URL'leri alindi"
+          if [ -z "$URL_GUI" ] || [ -z "$URL_CLI" ]; then
+            echo "artifact bulunamadi"; exit 1
+          fi
+          gh api "$URL_GUI" > /tmp/rel/CADGen.exe
+          gh api "$URL_CLI" > /tmp/rel/CADGen-CLI.exe
+          ls -la /tmp/rel/
+          # mevcut release'i guncelle (yoksa olustur)
+          if gh release view "$VER" >/dev/null 2>&1; then
+            gh release delete-asset "$VER" CADGen.exe --yes || true
+            gh release delete-asset "$VER" CADGen-CLI.exe --yes || true
+          else
+            gh release create "$VER" --title "CADGen $VER — otomatik tesisat çizim üretici" \
+               --notes "${{ steps.notes.outputs.body }}" || true
+          fi
+          # main degilse draft olarak ac (brans calismalari karismasin)
+          if [ "$IS_MAIN" != "true" ]; then
+            gh release create "$VER-${GITHUB_REF_NAME//\//-}" \
+               --title "CADGen ${VER} (${GITHUB_REF_NAME})" --draft \
+               --notes "${{ steps.notes.outputs.body }}" || true
+          fi
+          gh release upload "$VER" /tmp/rel/CADGen.exe --clobber
+          gh release upload "$VER" /tmp/rel/CADGen-CLI.exe --clobber
+          echo "Release yayinlandi: https://github.com/$GITHUB_REPOSITORY/releases/tag/$VER"
 
   test-linux:
     runs-on: ubuntu-latest
