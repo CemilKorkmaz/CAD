@@ -29,10 +29,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dxf-only", action="store_true",
                    help="DWG yerine DXF ciktisi (ODA gerekmez)")
     p.add_argument("--gui", action="store_true",
-                   help="Grafik arayuzu ac")
+                   help="Grafik arayuzu ac (CADGen.exe ayni isi yapar)")
     args = p.parse_args(argv)
 
     if args.gui:
+        print("Grafik arayüz açılıyor... (Not: CADGen.exe bununla aynı programdır; "
+              "GUI'yi istiyorsanız doğrudan CADGen.exe'yi çalıştırmanız yeterli.)",
+              file=sys.stderr)
         from .gui import launch
         return launch()
 
