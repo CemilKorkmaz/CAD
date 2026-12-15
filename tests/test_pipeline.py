@@ -87,6 +87,9 @@ def test_build_discipline_priz(tmp_path):
     types = {e.dxftype() for e in out.modelspace()}
     assert "INSERT" in types
     assert "LWPOLYLINE" in types  # kablolar
+    # mimari taban ciktiya aktarilmali (plan gorunmeli)
+    mimari = [e for e in out.modelspace() if e.dxf.layer == "MIMARI"]
+    assert len(mimari) >= 2, f"mimari taban eksik: {len(mimari)} varlik"
 
 
 def test_pipeline_end_to_end(tmp_path):

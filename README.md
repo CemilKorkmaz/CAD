@@ -171,6 +171,12 @@ gereklidir (DWG→DXF çevirir).
 Çıktı da aynı kurala tabidir: ODA kuruluysa `.dwg`, yoksa `.dxf` üretilir
 (program bunu durum penceresinde söyler).
 
+### Performans
+
+Büyük projelerde (100.000+ çizim öğesi, yüzlerce oda) öğrenme ve yerleştirme
+**uzamsal indeks** (hücre ızgarası) ile yapılır; öğrenme genellikle birkaç
+saniye sürer. Mimari taban her disiplin çıktısına ayrı aktarılır.
+
 ## Çalışma süresi / takılma sorunu
 
 - Program girdileri okurken **DWG ise** ücretsiz ODA File Converter ile DXF'e

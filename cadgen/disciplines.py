@@ -59,21 +59,27 @@ def _layer_exists(doc, name: str) -> bool:
 
 
 def _base_layers(doc, cfg: Rules) -> list[str]:
+    """Ciktiya aktarilacak taban katmanlari.
+
+    `base_layers` tanimliysa sadece onlar. Tanimli degilse mimarinin TUM
+    katmanlari (mimari plan ciktida gorunmeli); yalnizca DIS Katmanlari ve
+    sistem katmanlari haric tutulur. Kullanici `base_layers` ile sinir
+    layabilir.
+    """
     wanted = cfg.get("base_layers") or []
     if wanted:
         return [l for l in wanted if _layer_exists(doc, l)]
-    # default: mimari katmanlar (kesif katmanlari hariç)
-    skip_kw = ("mimar", "mimari", "arch", "duvar", "wall", "kapi", "pencere",
-               "oda", "room", "kesit", "section", "text", "yazi", "area", "alan")
     out = []
     for layer in doc.layers:
         nm = layer.dxf.name
         if nm.upper() in ("0", "DEFPOINTS", "ODA_", "VIEWPORT"):
             continue
-        if any(k in nm.lower() for k in skip_kw):
+        low = nm.lower()
+        # disiplin/tabani olmayan yanlislikla karismis katmanlari at
+        if low.startswith(("e-", "elektrik", "mep", "dis-")):
             continue
         out.append(nm)
-    return out
+    return out or ["0"]
 
 
 def _copy_base(src_doc, out_doc, layers: list[str]) -> int:
@@ -133,7 +139,8 @@ def _find_panel_room(rooms: list[Room], cfg_panel: dict, poly_hint: Room | None 
 
 def build_discipline(src_doc, out_doc, disc_name: str, cfg: Rules,
                      overrides: dict | None = None,
-                     ref_doc=None) -> DisciplinePlan:
+                     ref_doc=None,
+                     rooms: list | None = None) -> DisciplinePlan:
     """Tek disiplin ciktisini olusturur.
 
     src_doc: mimari (bos) proje; out_doc: bu disipline ait yeni cizim.
@@ -174,7 +181,10 @@ def build_discipline(src_doc, out_doc, disc_name: str, cfg: Rules,
     _copy_base(src_doc, out_doc, base_layers)
 
     msp = out_doc.modelspace()
-    rooms = detect_rooms(src_doc)
+    # odalar parametre ile geldiyse (buyuk projelerde her disiplinde yeniden
+    # tarmamak icin) onu kullan; yoksa burada hesapla.
+    if rooms is None:
+        rooms = detect_rooms(src_doc)
     ensure_symbols(out_doc, colors.get("device", 7))
 
     # ogrenilen/tercih edilen sembol bloklarini referanstan aktar

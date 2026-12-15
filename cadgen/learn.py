@@ -11,7 +11,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Iterable
 
-from .rooms import Room, detect_rooms
+from .rooms import Room, assign_entities, detect_rooms
 from .rules import Rules, default_rules, resolve_count
 
 # Disiplin adlari -> muhtemel katman anahtar kelimeleri (ogrenmede puanlama)
@@ -157,44 +157,19 @@ def learn_layers(doc, rules: Rules | None = None) -> tuple[dict[str, str], dict[
     return assigned, panels
 
 
-def _insertions_in_room(room: Room, doc) -> list:
-    """Odaya ait insertion noktalarini (INSERT veya blok cizimlerini) dondurur."""
-    msp = doc.modelspace()
-    out = []
-    rpoly = room.polygon
-    for e in msp:
-        op = e.dxftype()
-        try:
-            if op == "INSERT":
-                pos = (e.dxf.insert.x, e.dxf.insert.y)
-            elif op in ("CIRCLE", "ARC"):
-                pos = (e.dxf.center.x, e.dxf.center.y)
-            elif op == "LWPOLYLINE":
-                pts = list(e.get_points("xy"))
-                if not pts:
-                    continue
-                pos = pts[0]
-            elif op == "LINE":
-                pos = (e.dxf.start.x, e.dxf.start.y)
-            elif op == "POINT":
-                pos = (e.dxf.location.x, e.dxf.location.y)
-            else:
-                continue
-        except Exception:
-            continue
-        if rpoly.contains(pos):
-            out.append(e)
-    return out
-
-
-def learn_reference(doc, rules: Rules | None = None) -> LearnResult:
+def learn_reference(doc, rules: Rules | None = None,
+                    progress=None) -> LearnResult:
     """Referans proje uzerinden katman esleme + oda tipi/cihaz dagilimi ogrenir."""
     rules = rules or default_rules()
     res = LearnResult()
     res.layer_map, res.panel_layers = learn_layers(doc, rules)
 
     # oda algilama
+    if progress:
+        progress("  oda/plan sinirlari bulunuyor (uzamsal indeks ile)...")
     res.rooms = detect_rooms(doc)
+    if progress:
+        progress(f"  {len(res.rooms)} oda bulundu; cihazlar odalara dagitiliyor...")
     if not res.rooms:
         return res
 
@@ -209,11 +184,12 @@ def learn_reference(doc, rules: Rules | None = None) -> LearnResult:
             if lyr == play:
                 res.panel_symbols.setdefault(dname, e.dxf.name)
 
-    # her oda icin: katmanindaki cihaz adetleri (oda basina bir ornek)
-    for room in res.rooms:
+    # her oda icin: katmanindaki cihaz adetleri (tek gecisli, uzamsal indeksli)
+    assignment = assign_entities(res.rooms, doc)
+    for ri, room in enumerate(res.rooms):
         counter: Counter = Counter()
         rots: dict[tuple[str, str], list[float]] = defaultdict(list)
-        for e in _insertions_in_room(room, doc):
+        for e in assignment.get(ri, []):
             lyr = getattr(e.dxf, "layer", "0")
             disc = layer_to_disc.get(lyr)
             if not disc:

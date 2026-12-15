@@ -103,9 +103,11 @@ def run_pipeline(reference: str | Path,
     # 3) ogrenme
     if learn:
         report("Referans projeden kurallar ogreniliyor...", 0.30)
+        lr = learn_reference(ref_doc, base_rules,
+                             progress=lambda m: sub(m, 0.35))
         if progress:
-            sub(f"  oda/plan bilgisi cikariliyor: {len(detect_rooms(ref_doc))} oda bulundu", 0.33)
-        lr = learn_reference(ref_doc, base_rules)
+            sub(f"  {len(lr.rooms)} oda bulundu; katman eslemesi ve cihaz dagilimi alindi",
+                0.38)
         res.learn = lr
         if progress:
             for line in lr.summary_lines():
@@ -130,6 +132,14 @@ def run_pipeline(reference: str | Path,
     # 4) disiplin ciktilari
     discs = disciplines or DEFAULT_DISCIPLINES
     n = len(discs)
+    # mimari odalari bir kez hesapla (buyuk projelerde 7 disiplin x tekrar tik)
+    report("Mimari proje odalari hazirlaniyor...", 0.42)
+    try:
+        arch_rooms = detect_rooms(arch_doc)
+        sub(f"  {len(arch_rooms)} oda tespit edildi", 0.44)
+    except Exception as exc:
+        res.messages.append(f"[UYARI] mimari oda tespiti basarisiz: {exc}")
+        arch_rooms = []
     for i, dname in enumerate(discs):
         frac = 0.40 + 0.55 * (i + 1) / n
         cfg = res.rules["disciplines"].get(dname)
@@ -146,7 +156,8 @@ def run_pipeline(reference: str | Path,
         _copy_doc_settings(arch_doc, out_doc)
         try:
             plan = disc.build_discipline(arch_doc, out_doc, dname, res.rules,
-                                         overrides=overrides, ref_doc=ref_doc)
+                                         overrides=overrides, ref_doc=ref_doc,
+                                         rooms=arch_rooms)
         except Exception as exc:  # tek disiplin hata verirse devam et
             report(f"[HATA] {dname} olusturulamadi: {exc}", frac)
             continue
