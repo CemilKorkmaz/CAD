@@ -79,8 +79,11 @@ class Polygon:
         return [(pts[i], pts[(i + 1) % n]) for i in range(n)]
 
     def contains(self, p: Vec2, tol: float = 1e-9) -> bool:
-        """Ray casting ile nokta ic testi."""
+        """Ray casting ile nokta ic testi (once hizli bbox elimesi)."""
         x, y = p
+        x0, y0, x1, y1 = self.bbox
+        if x < x0 - tol or x > x1 + tol or y < y0 - tol or y > y1 + tol:
+            return False
         inside = False
         pts = self.points
         n = len(pts)

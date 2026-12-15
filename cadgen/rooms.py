@@ -165,6 +165,10 @@ def detect_rooms(doc: ezdxf.document.Drawing,
     if not cands:
         return []
 
+    # uzamsal indeks: etiket/kabuk testleri icin aday odalari daraltir
+    grid = _Grid([p.bbox for p, _layer in cands],
+                areas=[p.area for p, _layer in cands])
+
     # Her etiket, onu icinde barindiran EN KUCUK cokgene atanir (ic ice oda dogrulugu)
     labels: dict[int, tuple[str, int]] = {}
     for ti, (pos, content, _tlayer) in enumerate(texts):
@@ -173,7 +177,8 @@ def detect_rooms(doc: ezdxf.document.Drawing,
             continue
         best_j = -1
         best_area = float("inf")
-        for j, (poly, _layer) in enumerate(cands):
+        for j in grid.candidates(pos):
+            poly = cands[j][0]
             if poly.contains(pos) and poly.area < best_area:
                 best_area = poly.area
                 best_j = j
@@ -181,16 +186,17 @@ def detect_rooms(doc: ezdxf.document.Drawing,
             labels[best_j] = (content, ti)
 
     # Bina dis hatlari: icinde >=2 baska cokgenin merkezi olanlar elenir
-    kept: list[int] = []
-    for j, (poly, _layer) in enumerate(cands):
-        inner = 0
-        for k, (other, _l2) in enumerate(cands):
-            if k == j:
+    centroids = [p.centroid for p, _layer in cands]
+    inner_counts = [0] * len(cands)
+    for k, c in enumerate(centroids):
+        for j in grid.candidates(c):
+            if j == k:
                 continue
-            if poly.contains(other.centroid) and other.area <= poly.area:
-                inner += 1
-        if inner < 2 or len(cands) == 1:
-            kept.append(j)
+            poly = cands[j][0]
+            if poly.contains(c) and cands[k][0].area <= poly.area:
+                inner_counts[j] += 1
+    kept = [j for j in range(len(cands))
+            if inner_counts[j] < 2 or len(cands) == 1]
 
     rooms: list[Room] = []
     for j in kept:
@@ -204,3 +210,93 @@ def detect_rooms(doc: ezdxf.document.Drawing,
 
 def find_rooms_by_type(rooms: list[Room], room_type: str) -> list[Room]:
     return [r for r in rooms if r.room_type == room_type]
+
+
+# ---------------------------------------------------------------------------
+# Uzamsal indeks ve tek gecisli varlik dagitimi
+#
+# Buyuk projelerde (onbinlerce cizim ogesi) "her oda icin butun modelspace'i
+# taramak" O(oda x oge) olur ve saatler surer. Bunun yerine odalarin
+# sinir kutularindan bir ızgara (grid) kurulur; her oge yalnizca kendi
+# hucredeki/komsu hucedeki odalara sinir kutusu + ic test ile dagitilir.
+# ---------------------------------------------------------------------------
+
+class _Grid:
+    """Oda sinir kutulari icin uniform ızgara (hizli aday secimi)."""
+
+    def __init__(self, boxes: list[tuple[float, float, float, float]],
+                 areas: list[float] | None = None, cell: float = 25.0):
+        self.cell = max(cell, 1.0)
+        self.map: dict[tuple[int, int], list[int]] = {}
+        # alana gore kucukten buyuge sırala: ic ice odalarda en ozel (en
+        # kucuk) oda once eslesir.
+        order = list(range(len(boxes)))
+        if areas:
+            order.sort(key=lambda i: areas[i])
+        for i in order:
+            x0, y0, x1, y1 = boxes[i]
+            gx0, gx1 = int(x0 // self.cell), int(x1 // self.cell)
+            gy0, gy1 = int(y0 // self.cell), int(y1 // self.cell)
+            for gx in range(gx0, gx1 + 1):
+                for gy in range(gy0, gy1 + 1):
+                    self.map.setdefault((gx, gy), []).append(i)
+
+    def candidates(self, p: Vec2) -> list[int]:
+        """p noktasini sinir kutusu icinde barindiran aday indeksler."""
+        gx, gy = int(p[0] // self.cell), int(p[1] // self.cell)
+        out: list[int] = []
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                out.extend(self.map.get((gx + dx, gy + dy), ()))
+        # tekrarlari ve boslugu kaldir
+        seen: dict[int, None] = {}
+        for i in out:
+            seen.setdefault(i, None)
+        return list(seen)
+
+
+def _entity_position(e) -> Vec2 | None:
+    """Varligin yerlesim noktasi (INSERT/POINT/LWPOLYLINE/LINE/CIRCLE/ARC/...)."""
+    op = e.dxftype()
+    try:
+        if op == "INSERT":
+            return (e.dxf.insert.x, e.dxf.insert.y)
+        if op == "POINT":
+            return (e.dxf.location.x, e.dxf.location.y)
+        if op in ("CIRCLE", "ARC"):
+            return (e.dxf.center.x, e.dxf.center.y)
+        if op == "LWPOLYLINE":
+            pts = list(e.get_points("xy"))
+            return (pts[0][0], pts[0][1]) if pts else None
+        if op == "LINE":
+            return (e.dxf.start.x, e.dxf.start.y)
+        if op in ("TEXT", "MTEXT", "ATTRIB"):
+            return _text_position(e)
+    except Exception:
+        return None
+    return None
+
+
+def assign_entities(rooms: list[Room], doc) -> dict[int, list]:
+    """Modelspace'teki varliklari odalara tek geciste dagitir.
+
+    Donus: {oda_indeksi: [varlik, ...]}. Varlık birden fazla odaya dusebilir
+    (ic ice alanlar); ilk eslesen alinir.
+    """
+    from collections import defaultdict
+
+    if not rooms:
+        return {}
+    grid = _Grid([r.polygon.bbox for r in rooms],
+                areas=[r.polygon.area for r in rooms])
+    msp = doc.modelspace()
+    out: dict[int, list] = defaultdict(list)
+    for e in msp:
+        pos = _entity_position(e)
+        if pos is None:
+            continue
+        for ri in grid.candidates(pos):
+            if rooms[ri].polygon.contains(pos):
+                out[ri].append(e)
+                break
+    return out
