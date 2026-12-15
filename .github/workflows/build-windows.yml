@@ -84,8 +84,20 @@ jobs:
 
       - name: Paket bilgilerini duzenle
         run: |
-          python scripts/make_info_plist.py dist/CADGen.app/Contents/Info.plist
-          ls -la dist/CADGen.app/Contents/
+          APP=dist/CADGen.app
+          echo "== dist =="
+          ls -la dist/
+          if [ ! -d "$APP" ]; then echo "::error::.app paketi bulunamadi"; exit 1; fi
+          echo "== .app icerigi =="
+          ls -la "$APP/Contents/" | head -20
+          P="$APP/Contents/Info.plist"
+          if [ ! -f "$P" ]; then echo "::error::Info.plist bulunamadi: $P"; exit 1; fi
+          echo "== mevcut Info.plist =="
+          plutil -p "$P" 2>/dev/null | head -20 || true
+          echo "== duzenle =="
+          python scripts/make_info_plist.py "$P"
+          echo "== yeni Info.plist =="
+          plutil -p "$P" 2>/dev/null | head -20 || true
 
       - name: Konsol ikilisi (CLI) + .app tar
         run: |
