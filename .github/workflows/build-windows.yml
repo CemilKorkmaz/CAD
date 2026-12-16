@@ -120,7 +120,7 @@ jobs:
 
   release:
     needs: [build-windows, build-macos]
-    if: ${{ success() && github.event_name == 'push' }}
+    if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -141,7 +141,6 @@ jobs:
       - name: Indir ve yayinla (main icin)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          IS_MAIN: ${{ github.ref == 'refs/heads/main' }}
         run: |
           set -e
           VER="v0.1.0"
@@ -162,31 +161,26 @@ jobs:
             fi
             ls -la "$2"
           }
-          fetch CADGen-Windows-GUI /tmp/rel/CADGen.exe
-          fetch CADGen-Windows-CLI /tmp/rel/CADGen-CLI.exe
+          fetch CADGen-Windows-GUI /tmp/rel/CADGen-Windows.exe
+          fetch CADGen-Windows-CLI /tmp/rel/CADGen-Windows-CLI.exe
           fetch CADGen-macOS /tmp/rel/CADGen-macOS.tar.gz
           echo "== dosya turleri =="
-          file /tmp/rel/CADGen.exe /tmp/rel/CADGen-CLI.exe /tmp/rel/CADGen-macOS.tar.gz || true
+          file /tmp/rel/CADGen-Windows.exe /tmp/rel/CADGen-Windows-CLI.exe /tmp/rel/CADGen-macOS.tar.gz || true
 
-          if gh release view "$VER" >/dev/null 2>&1; then
-            for a in CADGen.exe CADGen-CLI.exe CADGen-macOS.tar.gz; do
-              gh release delete-asset "$VER" "$a" --yes || true
-            done
-          else
+          if ! gh release view "$VER" >/dev/null 2>&1; then
             gh release create "$VER" --title "CADGen $VER — otomatik tesisat çizim üretici" \
                --notes "${{ steps.notes.outputs.body }}"
+          else
+            gh release edit "$VER" --notes-file RELEASE_NOTES.md
           fi
 
-          # main degilse draft ac (brans calismalari karismasin)
-          if [ "$IS_MAIN" != "true" ]; then
-            gh release create "$VER-${GITHUB_REF_NAME//\//-}" \
-               --title "CADGen ${VER} (${GITHUB_REF_NAME})" --draft \
-               --notes "${{ steps.notes.outputs.body }}" || true
-          fi
-
-          gh release upload "$VER" /tmp/rel/CADGen.exe --clobber
-          gh release upload "$VER" /tmp/rel/CADGen-CLI.exe --clobber
+          gh release upload "$VER" /tmp/rel/CADGen-Windows.exe --clobber
+          gh release upload "$VER" /tmp/rel/CADGen-Windows-CLI.exe --clobber
           gh release upload "$VER" /tmp/rel/CADGen-macOS.tar.gz --clobber
+          # Eski adlar ancak yeni dosyalar basariyla yuklendikten sonra kaldirilir.
+          for a in CADGen.exe CADGen-CLI.exe; do
+            gh release delete-asset "$VER" "$a" --yes || true
+          done
           echo "Release yayinlandi: https://github.com/$GITHUB_REPOSITORY/releases/tag/$VER"
 
   test-linux:

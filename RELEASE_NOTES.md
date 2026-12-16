@@ -4,8 +4,8 @@ CADGen — referans BricsCAD projesinden öğrenip mimari projeye **7 ayrı disi
 
 | İşletim sistemi | Dosya | Nasıl açılır |
 |---|---|---|
-| **Windows** | **CADGen.exe** | Çift tık. Klasör gerektirmez, tek dosya. |
-| **Windows** (otomasyon) | CADGen-CLI.exe | Komut satırı: `CADGen-CLI.exe --reference ref.dwg --architecture mimari.dwg --output cikti/` |
+| **Windows** | **CADGen-Windows.exe** | Çift tık. Klasör gerektirmez, tek dosya. |
+| **Windows** (otomasyon) | CADGen-Windows-CLI.exe | Komut satırı: `CADGen-Windows-CLI.exe --reference ref.dwg --architecture mimari.dwg --output cikti/` |
 | **macOS** | CADGen-macOS.tar.gz | Zipten çıkar → `CADGen.app` ile `CADGen-CLI` aynı klasörde. |
 
 ### macOS kurulumu (kod imzası olmadığı için 2 adım)
@@ -23,7 +23,7 @@ CADGen — referans BricsCAD projesinden öğrenip mimari projeye **7 ayrı disi
 
 ## İki sürüm arasındaki fark
 
-- **Grafik sürüm** (`CADGen.exe` / `CADGen.app`): dosya seç → **Çalıştır**'a bas. **Bunu kullanın.**
+- **Grafik sürüm** (`CADGen-Windows.exe` / `CADGen.app`): dosya seç → **Çalıştır**'a bas. **Bunu kullanın.**
 - **CLI** (komut satırı): aynı motorun script/otomasyon hâli; günlük kullanımda gerekmez.
 
 ## DWG için ek program gerekir (DXF gerektirmez)
