@@ -45,8 +45,8 @@ işletim sisteminize göre indir:
 
 | İşletim sistemi | Dosya | Nasıl açılır |
 |---|---|---|
-| **Windows** | **CADGen.exe** | Çift tık. Klasör gerektirmez, tek dosya. |
-| **Windows** (otomasyon) | `CADGen-CLI.exe` | Komut satırı sürümü. |
+| **Windows** | **CADGen-Windows.exe** | Çift tık. Klasör gerektirmez, tek dosya. |
+| **Windows** (otomasyon) | `CADGen-Windows-CLI.exe` | Komut satırı sürümü. |
 | **macOS** | `CADGen-macOS.tar.gz` | Zipten çıkar; aşağıdaki 2 adım. |
 
 **macOS kurulumu** (imzasız indirme uyarısı için):
@@ -147,7 +147,7 @@ Program varsayılan olarak kendi basit sembollerini (`CAD_PRIZ`, `CAD_DEDEKTOR` 
 gerçek bloklarla çizilir:
 
 ```bash
-CADGen-CLI.exe -r ref.dwg -a mimari.dwg -o cikti --symbols semboller.dwg
+CADGen-Windows-CLI.exe -r ref.dwg -a mimari.dwg -o cikti --symbols semboller.dwg
 ```
 
 - Eşleştirme blok adındaki anahtar kelimelere göre yapılır (`PRIZ-TEK`,
