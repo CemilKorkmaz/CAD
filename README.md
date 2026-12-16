@@ -121,22 +121,55 @@ Kural dosyası şu anahtarlarla çalışır:
 Öğrenilen tablo çıktı klasöründe `rules_learned.json` olarak da kaydedilir;
 bir sonraki çalıştırmada `--rules rules_learned.json` ile kullanılabilir.
 
-## Mimari/Mimariden oda algılama
+## Oda algılama (mahal blokları + katman filtresi)
 
-Odalar, kapalı `LWPOLYLINE`/`POLYLINE`/`CIRCLE` çokgenlerinden ve içlerindeki
-`TEXT`/`MTEXT` etiketlerinden tespit edilir. Etiketler Türkçe anahtar kelimelere
-göre tipleştirilir (`salon`, `mutfak`, `yatak`, `banyo`, `wc`, `ofis`,
-`toplantı`, `koridor`, `giriş`, `pano`, `depo` …). Liste `cadgen/rooms.py`
+Odalar iki kaynaktan tespit edilir:
+
+1. **Blok nitelikli etiketler (BIM/AAC):** `mahal` (Revit *Space* / AAC *Mahal*)
+   bloklarının `MAHAL`/`ROOM`/`ODA`/`NAME` nitelikleri okunur; böylece oda adı
+   doğrudan projedeki yazıdan gelir. Alan niteliği (`M²`) de kullanılır.
+2. **TEXT/MTEXT etiketleri:** geleneksel CAD planlarında oda adı yazıları.
+
+Etiketleri olmayan kapalı çokgenler **oda sayılmaz**; böylece `area` katmanındaki
+boşluklar, `trace_up`/`trace_down` izleyicileri, tavan delikleri, mobilya ve
+kolon dikdörtgenleri yerleşime karışmaz. `TAVANDA DELİK`, `… İZİ`, `KANTAR` gibi
+etiketler de otomatik eleenir (`NONROOM_LABEL_PATTERNS`).
+
+Etiketler Türkçe/İngilizce anahtar kelimelere göre tipleştirilir (`salon`,
+`mutfak`, `yatak`, `banyo`, `wc`, `ofis`, `toplantı`, `koridor`, `giriş`,
+`lobi`, `pano`, `depo`, `üretim`, `trafo` …). Listeler `cadgen/rooms.py`
 içinde genişletilebilir.
+
+## Sembol kütüphanesi
+
+Program varsayılan olarak kendi basit sembollerini (`CAD_PRIZ`, `CAD_DEDEKTOR` …)
+üretir. **Kendi sembol kütüphanenizi** (DWG veya DXF) verirseniz cihazlar oradaki
+gerçek bloklarla çizilir:
+
+```bash
+CADGen-CLI.exe -r ref.dwg -a mimari.dwg -o cikti --symbols semboller.dwg
+```
+
+- Eşleştirme blok adındaki anahtar kelimelere göre yapılır (`PRIZ-TEK`,
+  `DEDEKTOR-DUMAN`, `KAMERA-IP`, `HOPARLOR` …) ve `rules_learned.json`
+  içindeki `symbols` tablosundan düzenlenebilir.
+- Blok ölçeği, blok boyutu ile cihazın tipik gerçek boyu (priz ≈ 10 cm,
+  dedektör ≈ 13 cm, kamera ≈ 20 cm …) karşılaştırılarak kendiliğinden
+  ayarlanır; kütüphane m, cm veya mm cinsinden çizilmiş olabilir.
+- DWG kütphane için ODA File Converter gerekir (DXF yeterlidir).
 
 ## Birimler (mm / metre) ve Revit-AAC çıktıları
 
-Mimari yazılımların (Revit, BricsCAD BIM/AAC) DXF çıktılarında koordinatlar
-**milimetre** cinsindendir ve `$INSUNITS` değeri çoğu zaman `0` (belirtilmemiş)
-gelir. Program bunu otomatik çözer:
+Mimari yazılımların (Revit, BricsCAD BIM/AAC) DXF çıktılarında `$INSUNITS`
+değeri çoğu zaman `0` (belirtilmemiş) gelir; koordinatlar **mm, cm veya m**
+olabilir. Program birimi şu sırayla çözer:
 
-- Önce `$INSUNITS`'e bakar; anlamlı değilse `$EXTMIN`/`$EXTMAX` ve ham varlık
-  noktalarından çizimin yaklaşık boyutunu ölçer (binlerce birim → mm).
+1. `$INSUNITS`
+2. **Oda alan etiketi ↔ kapalı çokgen alanı** (BIM çıktılarında en kesin işaret):
+   örn. `KORİDOR 427,35 m²` etiketiyle 11495×2070 birimlik çokgen eşleşiyorsa
+   birim **santimetre**dir (11495 cm × 2070 cm ≈ 427 m²).
+3. Tipik mimari ölçüler (duvar/kaplama kalınlığı 30 birim → duvar 30 cm ise cm;
+   kapı genişliği, metin yüksekliği, bina boyutu) üzerinden skor.
 - Yerleştirme sabitleri (duvar boşluğu, tavan kenar payı, sembol ölçeği, yazı
   yüksekliği, malzeme tablosu) **metre** tanımlıdır; çizim birimine
   (`_draw_per_m`, mm için 1000) çevrilir. Böylece mm çizimlerde prizler duvarın
@@ -224,10 +257,14 @@ Büyük projelerde (100.000+ çizim öğesi, yüzlerce oda) öğrenme ve yerleş
 **uzamsal indeks** (hücre ızgarası) ile yapılır; öğrenme genellikle birkaç
 saniye sürer. Mimari taban her disiplin çıktısına ayrı aktarılır.
 
-Gerçek bir 18,6 MB'lık Revit/AAC kat planında (3.733 varlık, 31 oda, mm
-koordinat, `$INSUNITS=0`) tüm **7 disiplin çıktısı ~20 saniye** sürmektedir.
-Ölçek/ızgara düzeltmeleri öncesinde aynı iş yükü ~5 dakika ve bazı disiplinler
-bellek taşması nedeniyle üretilemiyordu.
+Gerçek bir 18,6 MB'lık Revit/AAC kat planında (3.733 varlık, 85 `mahal`
+odası, **cm** koordinat, `$INSUNITS=0`) tüm **7 disiplin çıktısı ~30 saniye**
+sürmektedir. Aynı planda:
+
+- oda tespiti **67 gerçek oda** verir (etiketsiz çokgenler sayılmaz),
+- priz/anahtar/dedektör yerleşimi **kapı açıklıklarının 30 cm ötesine** ve
+  **kolonların dışına** konur,
+- çıktıdaki cihazların %97-100'ü gerçek oda sınırları içinde kalır.
 
 ## Çalışma süresi / takılma sorunu
 

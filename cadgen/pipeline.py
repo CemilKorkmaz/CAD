@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import shutil
 import tempfile
 from dataclasses import dataclass, field
@@ -38,17 +39,26 @@ class PipelineResult:
         return lines
 
 
+_UNIT_CHOICES: list[tuple[float, str]] = [
+    (0.001, "mm"), (0.01, "cm"), (1.0, "m"),
+]
+
+# Oda adi taşıyabilecek blok nitelikli attribute etiketleri
+_AREA_ATTR_TAGS = ("M2", "M²", "M3", "M³", "AREA", "ALAN")
+
+
 def _detect_unit_scale(doc) -> float:
     """Cizim birimi -> metre katsayisi.
 
-    INSUNITS yeterli degilse (Revit/AAC cikti arsivlerinde siklikla 0 gelir)
-    koordinat boyutuna bakilir: bir kat plani metre cinsinden genelde
-    birkaç yuz m, milimetre cinsinden ise binlerce mm civaridir.
+    Oncelikler:
+    1) $INSUNITS (Revit/AAC cikti arsivlerinde siklikla 0 gelir),
+    2) oda alan etiketleri (m2) ile kapali cokgen alanlarinin karsilastirmasi
+       (BIM arsivlerde en guvenilir isaret),
+    3) tipik mimari olculer (duvar kalinligi, kapi genisligi, metin boyu),
+    4) koordinat boyutu.
 
-    Not: ezdxf.bbox.extents() butun INSERT bloklarini recursion ile
-    tek tek ayristirir; 800+ blok iceren bir mimari plan icin bu
-    on saniyeler surer. Bunun yerine once $EXTMIN/$EXTMAX'e, sonra
-    ham (disassemble edilmemis) varlik noktalarina bakilir.
+    Not: ezdxf.bbox.extents() butun INSERT bloklarini recursion ile tek tek
+    ayristirir; 800+ blok iceren bir mimari plan icin bu on saniyeler surer.
     """
     try:
         iu = int(doc.header.get("$INSUNITS", 0) or 0)
@@ -58,13 +68,200 @@ def _detect_unit_scale(doc) -> float:
         # 1=inch 2=feet 4=mm 5=cm 6=m 7=km
         return {1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1.0,
                 7: 1000.0}[iu]
-    # birim belirtilmemis: koordinat boyutuna gore karar
+    s = _infer_scale_from_room_areas(doc)
+    if s is not None:
+        return s
+    return _infer_scale_from_features(doc)
+
+
+def _parse_area(text: str) -> float | None:
+    """'1306.87m2' / '453,19 m²' gibi ifadelerden sayi alir."""
+    if not text:
+        return None
+    m = re.search(r"(\d+(?:[.,]\d+)?)\s*(m2|m\u00b2|m3|m\u00b3|qm)?",
+                  text, re.IGNORECASE)
+    if not m:
+        return None
+    if not (m.group(2) or "").strip():
+        return None
+    try:
+        return float(m.group(1).replace(",", "."))
+    except Exception:
+        return None
+
+
+def _infer_scale_from_room_areas(doc) -> float | None:
+    """Oda alan etiketi (m2) ile kapali cokgen alanini karsilastirarak
+    olcek cikarir. BIM/AAC arsivlerde birim kesin bilinmediginde en
+    guvenilir yol; ornek: KORIDOR etiketi 427,35 m2, yatay duzen 11495x2070
+    birim ise birim cm dir."""
+    try:
+        msp = doc.modelspace()
+    except Exception:
+        return None
+    polys: list[tuple[float, tuple]] = []
+    labels: list[tuple[float, float, float]] = []
+    for e in msp:
+        try:
+            t = e.dxftype()
+        except Exception:
+            continue
+        try:
+            if t == "LWPOLYLINE" and e.closed:
+                pts = [(q[0], q[1]) for q in e.get_points("xy")]
+                if len(pts) < 3:
+                    continue
+                xs = [q[0] for q in pts]
+                ys = [q[1] for q in pts]
+                w = max(xs) - min(xs)
+                h = max(ys) - min(ys)
+                if w <= 0 or h <= 0:
+                    continue
+                polys.append((abs(_shoelace(pts)), (min(xs), min(ys),
+                                                  max(xs), max(ys))))
+            elif t == "INSERT":
+                for a in getattr(e, "attribs", []) or []:
+                    tag = (a.dxf.tag or "").upper()
+                    txt = (a.dxf.text or "").strip()
+                    if tag in _AREA_ATTR_TAGS:
+                        v = _parse_area(txt) or _leading_number(txt)
+                        if v and v > 0:
+                            labels.append((v, a.dxf.insert.x, a.dxf.insert.y))
+            elif t == "TEXT":
+                txt = (e.dxf.text or "").strip()
+                v = _parse_area(txt)
+                if v and v > 0:
+                    labels.append((v, e.dxf.insert.x, e.dxf.insert.y))
+        except Exception:
+            continue
+    if len(polys) < 3 or len(labels) < 3:
+        return None
+    # her etiket icin icinde bulundugu en kucuk cokgeni bul
+    ratios: list[float] = []
+    for area_m2, lx, ly in labels:
+        best = None
+        for pa, (x0, y0, x1, y1) in polys:
+            if x0 <= lx <= x1 and y0 <= ly <= y1 and (best is None or pa < best):
+                best = pa
+        if best and best > 0:
+            ratios.append(area_m2 / best)
+    if len(ratios) < 3:
+        return None
+    ratios.sort()
+    med = ratios[len(ratios) // 2]
+    if med <= 0:
+        return None
+    # med = s^2 ise s = sqrt(med); en yakin adayi sec
+    target = math.sqrt(med)
+    best_s, best_d = None, 1e18
+    for s, _name in _UNIT_CHOICES:
+        d = abs(math.log(max(target, 1e-12) / s))
+        if d < best_d:
+            best_d, best_s = d, s
+    # kabul edilebilir sine girmezse None (daha sonra olcucuye duser)
+    return best_s if best_d < 0.75 else None
+
+
+def _leading_number(text: str) -> float | None:
+    m = re.search(r"\d+(?:[.,]\d+)?", text or "")
+    if not m:
+        return None
+    try:
+        return float(m.group(0).replace(",", "."))
+    except Exception:
+        return None
+
+
+def _shoelace(pts: list[tuple[float, float]]) -> float:
+    s = 0.0
+    n = len(pts)
+    for i in range(n):
+        x1, y1 = pts[i]
+        x2, y2 = pts[(i + 1) % n]
+        s += x1 * y2 - x2 * y1
+    return s / 2.0
+
+
+def _typical(x: float, lo: float, hi: float, w: float) -> float:
+    """x tipik araliktaysa +w, disarida ise logaritmik ceza."""
+    if x <= 0:
+        return -w
+    if lo <= x <= hi:
+        return w
+    d = math.log(max(x / lo, hi / x))
+    return w * max(-1.0, 1.0 - d)
+
+
+def _infer_scale_from_features(doc) -> float:
+    """Insap edilmis bina olcülerinden birim cikarimi (duvar/kapi/metin)."""
     dim = _fast_dim(doc)
-    if dim > 1000.0:      # binlerce birim -> milimetre
-        return 0.001
-    if dim > 100.0:       # yuzlerce birim -> santimetre (nadir)
-        return 0.01
-    return 1.0
+    try:
+        msp = doc.modelspace()
+    except Exception:
+        msp = None
+    walls: list[float] = []
+    doors: list[float] = []
+    texts: list[float] = []
+    if msp is not None:
+        for e in msp:
+            try:
+                t = e.dxftype()
+                if t == "LWPOLYLINE" and e.closed:
+                    pts = [(q[0], q[1]) for q in e.get_points("xy")]
+                    xs = [q[0] for q in pts]
+                    ys = [q[1] for q in pts]
+                    w = max(xs) - min(xs)
+                    h = max(ys) - min(ys)
+                    if w <= 0 or h <= 0:
+                        continue
+                    lo, hi = min(w, h), max(w, h)
+                    ly = (e.dxf.layer or "").lower()
+                    if hi / lo >= 3.0:
+                        if any(k in ly for k in ("wall", "duvar")):
+                            walls.append(lo)
+                        elif any(k in ly for k in ("door", "kapi", "frame",
+                                                   "glass", "pencere")):
+                            doors.append(lo)
+                elif t == "ARC":
+                    r = e.dxf.radius
+                    if r and r > 0:
+                        doors.append(r)
+                elif t in ("TEXT", "MTEXT"):
+                    h = e.dxf.height or 0
+                    if h and h > 0:
+                        texts.append(h)
+            except Exception:
+                continue
+    feats: list[tuple[str, float]] = []
+    if walls:
+        feats.append(("wall", _median(walls)))
+    if doors:
+        feats.append(("door", _median(doors)))
+    if texts:
+        feats.append(("text", _median(texts)))
+    best_s, best_score = 1.0, -1e18
+    for s, _name in _UNIT_CHOICES:
+        score = 0.0
+        for kind, v in feats:
+            m = v * s
+            if kind == "wall":
+                score += _typical(m, 0.10, 0.60, 3.0)
+            elif kind == "door":
+                score += _typical(m, 0.50, 1.60, 2.0)
+            elif kind == "text":
+                score += _typical(m, 0.0018, 0.06, 0.5)
+        score += _typical(dim * s, 3.0, 400.0, 0.5)
+        if score > best_score:
+            best_score, best_s = score, s
+    return best_s
+
+
+def _median(vals: list[float]) -> float:
+    v = sorted(vals)
+    n = len(v)
+    if n == 0:
+        return 0.0
+    return v[n // 2] if n % 2 else 0.5 * (v[n // 2 - 1] + v[n // 2])
 
 
 def _fast_dim(doc) -> float:
@@ -115,6 +312,7 @@ def run_pipeline(reference: str | Path,
                  learn: bool = True,
                  want_dwg: bool = True,
                  overrides: dict | None = None,
+                 symbols_path: str | Path | None = None,
                  progress=None) -> PipelineResult:
     """Tum is akisini calistirir.
 
@@ -162,6 +360,28 @@ def run_pipeline(reference: str | Path,
     # yerlesim/metin boyutlari metre tanimlidir; cizim birimi / metre
     # (mm cizim icin 1000, m cizim icin 1)
     base_rules["_draw_per_m"] = (1.0 / unit_scale) if unit_scale else 1.0
+    base_rules["_unit_scale"] = unit_scale
+
+    # 2.5) sembol kütüphanesi (opsiyonel)
+    symbol_lib = None
+    if symbols_path:
+        try:
+            from .symbollib import load_library
+            symbol_lib = load_library(
+                symbols_path, work,
+                progress=lambda m: sub(m, 0.28))
+            for dname, dc in base_rules["disciplines"].items():
+                for dev in dc.get("devices", []):
+                    t = dev.get("type")
+                    if not t:
+                        continue
+                    bn = symbol_lib.match(t)
+                    if bn:
+                        base_rules.setdefault("symbols", {})[t] = bn
+            sub(f"  {len(base_rules.get('symbols') or {})} sembol eslesti", 0.29)
+        except Exception as exc:
+            res.messages.append(f"[UYARI] Sembol kütüphanesi kullanılamadı: {exc}")
+            symbol_lib = None
 
     # 3) ogrenme
     if learn:
@@ -221,7 +441,7 @@ def run_pipeline(reference: str | Path,
         try:
             plan = disc.build_discipline(arch_doc, out_doc, dname, res.rules,
                                          overrides=overrides, ref_doc=ref_doc,
-                                         rooms=arch_rooms)
+                                         rooms=arch_rooms, symbol_lib=symbol_lib)
         except Exception as exc:  # tek disiplin hata verirse devam et
             report(f"[HATA] {dname} olusturulamadi: {exc}", frac)
             continue

@@ -19,7 +19,7 @@ ROOM_TYPE_KEYWORDS: dict[str, list[str]] = {
     "mutfak": ["mutfak", "itchen"],
     "salon": ["salon", "oturma", "living", "mutfak salon", "oturma odası"],
     "yemek": ["yemek odası", "yemek odasi", "yemek"],
-    "giris": ["giriş", "giris", "antre", "hol giriş"],
+    "giris": ["giriş", "giris", "antre", "hol giriş", "lobi"],
     "koridor": ["koridor", "koridor", "geçit", "gecit", "holl", "hol"],
     "ofis": ["ofis", "çalışma odası", "calisma odasi", "study"],
     "toplanti": ["toplantı", "toplanti", "meeting"],
@@ -28,7 +28,12 @@ ROOM_TYPE_KEYWORDS: dict[str, list[str]] = {
     "balkon": ["balkon", "teras"],
     "merdiven": ["merdiven", "sahnis", "şaft"],
     "pano": ["pano", "elektrik odası", "elektrik odasi", "güç odası", "guc odasi"],
-    "depo_makine": ["makine odası", "makine odasi", "kazan", "klima", "jeneratör"],
+    "depo_makine": ["makine odası", "makine odasi", "kazan", "klima",
+                    "jeneratör", "jenerator", "trafo", "soğutma", "sogutma",
+                    "üretim", "uretim", "hatti", "üretim hattı", "uretim hatt",
+                    "sterilizasyon", "kalıp", "kalip", "eritme", "paketleme",
+                    "kırıntı", "kirinti", "besleme", "sıvı hammadde",
+                    "sivi hammadde", "rüzgarlık", "ruzgarlik"],
     # İngilizce / AAC-Revit etiketleri (Türkiye'deki uluslararası ofis çıktıları)
     "bedroom_en": ["bedroom", "bed room", "bed"],
     "bath_en": ["bathroom", "bath", "toilet", "wc", "shower"],
@@ -43,6 +48,8 @@ ROOM_TYPE_KEYWORDS: dict[str, list[str]] = {
     "stair_en": ["stair", "ramp", "rampa"],
     "otopark": ["otopark", "park", "garage", "araç", "arac"],
     "mahalle": ["mahal", "mahall"],
+    "güvenlik": ["güvenlik", "guvenlik"],
+    "misafir": ["misafirhane", "misafir"],
 }
 
 # İngilizce anahtar kelimeleri Türkçe oda tiplerine eşler (tek tip tutmak icin)
@@ -94,8 +101,19 @@ def normalize_label(text: str) -> str:
     return t
 
 
+def tr_lower(text: str) -> str:
+    """Esleme icin tek tip kucuk harf.
+
+    Python lower() 'İ' -> 'i̇' (birlesik isaret) yapar ve 'KORİDOR'
+    artik 'koridor' olarak eslesmez. 'İ' ve 'I' de ikisi 'i' yapilir;
+    boylece PRIZ/PRİZ, KORİDOR/KORIDOR, OFİS/OFIS hepsi ayni anahtar
+    altinda toplanir.
+    """
+    return (text or "").replace("İ", "i").replace("I", "i").lower()
+
+
 def infer_room_type(label: str) -> str:
-    low = normalize_label(label).lower()
+    low = tr_lower(normalize_label(label))
     if not low:
         return "bilinmeyen"
     # en uzun eslesen anahtari sec (daha ozel tip oncelikli)
@@ -150,6 +168,122 @@ def _text_content(e) -> str:
     return e.dxf.text or ""
 
 
+# Blok attribute'larindaki oda adi etiketleri (BIM/AAC arsivler)
+ROOM_LABEL_ATTR_TAGS = (
+    "MAHAL", "ROOM", "ROOM_NAME", "ROOMNAME", "SPACE", "SPACE_NAME",
+    "ODA", "ODA_ADI", "ODA ADI", "NAME", "AREA_NAME", "MAHAL_ADI",
+)
+# Oda siniri olmayan katmanlar (izleyici, malzeme, mobilya, sembol, otul ...)
+NONROOM_LAYER_PATTERNS = (
+    "trace", "hatch", "mat_", "furn", "symbol", "clad", "glass", "level",
+    "note", "notlar", "axis", "dim", "elev", "env", "str_", "rail",
+    "frame", "guide", "layout", "revision", "dos", "00_",
+)
+# Oda olmayan etiketler (aciklik, delik, iz, not, kesit ...)
+NONROOM_LABEL_PATTERNS = (
+    "delik", "delı", "hole", "opening", "açıklık", "aciklik", "boşluk",
+    "bosluk", "duct", "baca", "tavan", "döşeme", "doseme", "kanal",
+    "shaft", "kapak", "adım taş", "adim tas", "kantar", "izi", "not",
+    "note", "kesit", "section", "trace", "çizgi", "cizgi",
+)
+
+
+def _is_nonroom_layer(layer: str) -> bool:
+    low = tr_lower(layer)
+    if not low or low in ("0", "defpoints"):
+        return False
+    return any(pat in low for pat in NONROOM_LAYER_PATTERNS)
+
+
+def _is_nonroom_label(text: str) -> bool:
+    low = tr_lower(normalize_label(text))
+    if not low:
+        return False
+    return any(pat in low for pat in NONROOM_LABEL_PATTERNS)
+
+
+def _attrib_area(e) -> float | None:
+    """INSERT icindeki alan attribute'undan m2 degeri."""
+    for a in getattr(e, "attribs", []) or []:
+        tag = (a.dxf.tag or "").upper()
+        if tag in ("M2", "M²", "M3", "M³", "AREA", "ALAN"):
+            txt = (a.dxf.text or "").strip()
+            m = re.search(r"(\d+(?:[.,]\d+)?)", txt)
+            if m:
+                try:
+                    return float(m.group(1).replace(",", "."))
+                except Exception:
+                    return None
+    return None
+
+
+def _block_labels(msp) -> list[tuple[Vec2, str, float | None]]:
+    """Blok attribute'li oda etiketleri (AAC/Revit 'mahal' gibi)."""
+    out: list[tuple[Vec2, str, float | None]] = []
+    for e in msp:
+        try:
+            if e.dxftype() != "INSERT":
+                continue
+            attribs = list(getattr(e, "attribs", []) or [])
+        except Exception:
+            continue
+        name = ""
+        area = None
+        for a in attribs:
+            tag = (a.dxf.tag or "").upper()
+            txt = (a.dxf.text or "").strip()
+            if not txt:
+                continue
+            if tag in ROOM_LABEL_ATTR_TAGS and not name:
+                name = txt
+            if tag in ("M2", "M²", "M3", "M³", "AREA", "ALAN") and area is None:
+                m = re.search(r"(\d+(?:[.,]\d+)?)", txt)
+                if m:
+                    try:
+                        area = float(m.group(1).replace(",", "."))
+                    except Exception:
+                        area = None
+        if not name:
+            continue
+        pos = None
+        for a in attribs:
+            if (a.dxf.tag or "").upper() in ROOM_LABEL_ATTR_TAGS:
+                try:
+                    ax, ay = a.dxf.insert.x, a.dxf.insert.y
+                    # bazi yazılımlar attrib konumunu guncellemez (0,0 kalir);
+                    # o durumda blogun yerlesim noktasi kullanilir
+                    if abs(ax) > 1e-9 or abs(ay) > 1e-9:
+                        pos = (ax, ay)
+                except Exception:
+                    pos = None
+                break
+        if pos is None:
+            try:
+                pos = (e.dxf.insert.x, e.dxf.insert.y)
+            except Exception:
+                continue
+        out.append((pos, name, area))
+    return out
+
+
+def _text_labels(msp) -> list[tuple[Vec2, str, float | None]]:
+    """TEXT/MTEXT/ATTRIB etiketleri (geleneksel CAD oda adlari)."""
+    out: list[tuple[Vec2, str, float | None]] = []
+    for e in msp:
+        try:
+            if e.dxftype() not in ("TEXT", "MTEXT", "ATTRIB"):
+                continue
+            content = normalize_label(_text_content(e))
+            if not content or (len(content) <= 2 and content.isdigit()):
+                continue
+            if _is_nonroom_label(content):
+                continue
+            out.append((_text_position(e), content, None))
+        except Exception:
+            continue
+    return out
+
+
 def detect_rooms(doc: ezdxf.document.Drawing,
                  min_area: float = 0.5,
                  max_area: float = 10_000.0,
@@ -157,15 +291,25 @@ def detect_rooms(doc: ezdxf.document.Drawing,
                  area_scale: float = 1.0) -> list[Room]:
     """Modelspace'ten oda cokgenlerini ve etiketlerini tespit eder.
 
-    - Kapali LWPOLYLINE / POLYLINE / CIRCLE aday oda sinirlaridir.
-    - TEXT / MTEXT etiketleri cokgen icindeyse oda adi olur.
+    - Oda etiketi once blok attribute'larindan (AAC/Revit 'mahal' gibi)
+      okunur; yoksa TEXT/MTEXT'e gecilir.
+    - Kapali LWPOLYLINE / POLYLINE / CIRCLE aday oda sinirlaridir; izleyici,
+      malzeme, mobilya ve sembol katmanlari ile aciklik/delik etiketleri
+      elenir.
+    - Etiketi olmayan cokgenler (dis kabuk, kolon, mobilya) oda sayilmaz.
     - candidate_layers verilirse sadece o katmanlar taranir (elle filtre).
     """
     msp = doc.modelspace()
 
-    polys: list[tuple[list[Vec2], str]] = []
-    texts: list[tuple[Vec2, str, str]] = []
+    # --- etiketler ---
+    labels = _block_labels(msp)
+    label_kind = "block"
+    if not labels:
+        labels = _text_labels(msp)
+        label_kind = "text"
 
+    # --- aday cokgenler ---
+    polys: list[tuple[list[Vec2], str]] = []
     for e in msp:
         try:
             layer = e.dxf.layer
@@ -173,15 +317,13 @@ def detect_rooms(doc: ezdxf.document.Drawing,
             layer = "0"
         if candidate_layers is not None and layer not in candidate_layers:
             continue
+        if _is_nonroom_layer(layer):
+            continue
         t = e.dxftype()
         if t in ("LWPOLYLINE", "POLYLINE", "CIRCLE"):
             pts = _entity_points(e)
             if pts is not None:
                 polys.append((pts, layer))
-        elif t in ("TEXT", "MTEXT"):
-            content = _text_content(e).strip()
-            if content:
-                texts.append((_text_position(e), content, layer))
 
     # min_area/max_area metrekare cinsindendir; cizim birimine cevir
     k = float(area_scale) ** 2 if area_scale else 1.0
@@ -197,17 +339,17 @@ def detect_rooms(doc: ezdxf.document.Drawing,
             cands.append((poly, layer))
 
     if not cands:
-        return []
+        return _rooms_from_labels_only(labels, area_scale)
 
     # uzamsal indeks: etiket/kabuk testleri icin aday odalari daraltir
     grid = _Grid([p.bbox for p, _layer in cands],
                 areas=[p.area for p, _layer in cands])
 
-    # Her etiket, onu icinde barindiran EN KUCUK cokgene atanir (ic ice oda dogrulugu)
-    labels: dict[int, tuple[str, int]] = {}
-    for ti, (pos, content, _tlayer) in enumerate(texts):
-        norm = normalize_label(content)
-        if not norm or (len(norm) <= 2 and norm.isdigit()):
+    # Her etiket, onu icinde barindiran EN KUCUK cokgene atanir
+    labels_by_poly: dict[int, tuple[str, int]] = {}
+    used: set[int] = set()
+    for li, (pos, content, _area) in enumerate(labels):
+        if _is_nonroom_label(content):
             continue
         best_j = -1
         best_area = float("inf")
@@ -216,29 +358,67 @@ def detect_rooms(doc: ezdxf.document.Drawing,
             if poly.contains(pos) and poly.area < best_area:
                 best_area = poly.area
                 best_j = j
-        if best_j >= 0 and best_j not in labels:
-            labels[best_j] = (content, ti)
+        if best_j >= 0 and best_j not in labels_by_poly:
+            labels_by_poly[best_j] = (content, li)
+            used.add(li)
 
     # Bina dis hatlari: icinde >=2 baska cokgenin merkezi olanlar elenir
     centroids = [p.centroid for p, _layer in cands]
     inner_counts = [0] * len(cands)
-    for k, c in enumerate(centroids):
+    for k2, c in enumerate(centroids):
         for j in grid.candidates(c):
-            if j == k:
+            if j == k2:
                 continue
             poly = cands[j][0]
-            if poly.contains(c) and cands[k][0].area <= poly.area:
+            if poly.contains(c) and cands[k2][0].area <= poly.area:
                 inner_counts[j] += 1
     kept = [j for j in range(len(cands))
             if inner_counts[j] < 2 or len(cands) == 1]
 
     rooms: list[Room] = []
+    matched: set[int] = set()
     for j in kept:
         poly, layer = cands[j]
-        content = labels.get(j, ("", -1))[0]
-        rtype = infer_room_type(content)
-        rooms.append(Room(polygon=poly, label=normalize_label(content),
-                          room_type=rtype, layer=layer))
+        content = labels_by_poly.get(j)
+        if content is None:
+            # etiketsiz cokgen: ogrenme sirasinda kopuk/kemik geometri olur;
+            # etiket yoksa oda sayilmaz (ozellikle katman filresi guvenli)
+            if not labels:
+                rooms.append(Room(polygon=poly, label="", room_type="bilinmeyen",
+                                  layer=layer, source="polyline"))
+            continue
+        name, li = content
+        matched.add(li)
+        rooms.append(Room(polygon=poly, label=normalize_label(name),
+                          room_type=infer_room_type(name), layer=layer,
+                          source="polyline"))
+    # bogçada olmayan etiketler icin alan bazli yedek oda (gercek sinir yoksa)
+    if len(rooms) < len(labels) * 0.5:
+        rooms = rooms + _rooms_from_labels_only(
+            [lb for li, lb in enumerate(labels) if li not in matched],
+            area_scale)
+    return rooms
+
+
+def _rooms_from_labels_only(labels, area_scale: float) -> list[Room]:
+    """Etiket noktasi + alandan yedek oda (cizimde kapali oda siniri yoksa)."""
+    scale = float(area_scale) if area_scale else 1.0
+    known = [a for _p, _n, a in labels if a and a > 0]
+    ref = sorted(known)[len(known) // 2] if known else 9.0
+    rooms: list[Room] = []
+    for pos, name, area in labels:
+        if _is_nonroom_label(name):
+            continue
+        m2 = float(area) if area and area > 0 else ref
+        side = math.sqrt(max(m2, 1.0)) / scale
+        half = side / 2.0
+        poly = Polygon([(pos[0] - half, pos[1] - half),
+                        (pos[0] + half, pos[1] - half),
+                        (pos[0] + half, pos[1] + half),
+                        (pos[0] - half, pos[1] + half)])
+        rooms.append(Room(polygon=poly, label=normalize_label(name),
+                          room_type=infer_room_type(name), layer="",
+                          source="label"))
     return rooms
 
 

@@ -13,6 +13,7 @@ from ezdxf.enums import TextEntityAlignment
 from .geometry import Vec2
 from .numbering import make_counter
 from .placement import camera_rotation, place_devices
+from . import obstacles as obs
 from .rooms import Room, detect_rooms
 from .routing import Route, build_routes, total_length
 from .rules import Rules, resolve_count
@@ -141,7 +142,8 @@ def _find_panel_room(rooms: list[Room], cfg_panel: dict, poly_hint: Room | None 
 def build_discipline(src_doc, out_doc, disc_name: str, cfg: Rules,
                      overrides: dict | None = None,
                      ref_doc=None,
-                     rooms: list | None = None) -> DisciplinePlan:
+                     rooms: list | None = None,
+                     symbol_lib=None) -> DisciplinePlan:
     """Tek disiplin ciktisini olusturur.
 
     src_doc: mimari (bos) proje; out_doc: bu disipline ait yeni cizim.
@@ -190,6 +192,18 @@ def build_discipline(src_doc, out_doc, disc_name: str, cfg: Rules,
         rooms = detect_rooms(src_doc)
     ensure_symbols(out_doc, colors.get("device", 7))
 
+    # sembol kütüphanesi: cihaz tipi -> blok adı (kural tablosu veya otomatik)
+    sym_map = dict(cfg.get("symbols") or {})
+    if symbol_lib is not None:
+        for dev in dc.get("devices", []):
+            t = dev.get("type")
+            if t and t not in sym_map:
+                bn = symbol_lib.match(t)
+                if bn:
+                    sym_map[t] = bn
+        for t, bn in sym_map.items():
+            symbol_lib.import_block(bn, out_doc)
+
     # ogrenilen/tercih edilen sembol bloklarini referanstan aktar
     wanted_blocks: list[str] = []
     for dev in dc.get("devices", []):
@@ -221,12 +235,21 @@ def build_discipline(src_doc, out_doc, disc_name: str, cfg: Rules,
         _insert_device(out_doc, msp, panel_block, ppos, layers["panel"],
                        colors.get("panel", 7),
                        tag=tag, rotation=0.0, layer_text=layers.get("text"),
-                       scale=float(cfg.get("_draw_per_m", 1.0) or 1.0))
+                       scale=_block_scale(symbol_lib, panel_block, "panel", u))
+
+    # --- engeller: kapılar ve kolonlar ---
+    try:
+        _us = float(cfg.get("_unit_scale", 1.0) or 1.0)
+        doors = obs.find_doors(src_doc, _us)
+        columns = obs.find_columns(src_doc, _us)
+    except Exception:
+        doors, columns = [], []
 
     # --- cihaz yerlesimi ---
     for dev in dc.get("devices", []):
         dtype = dev.get("type", "device")
-        symbol = dev.get("symbol") or FALLBACK_SYMBOL.get(dtype, "CAD_PRIZ")
+        symbol = (sym_map.get(dtype) or dev.get("symbol")
+                  or FALLBACK_SYMBOL.get(dtype, "CAD_PRIZ"))
         mode = dev.get("mode", "wall")
         inset = float(dev.get("inset", 0.15))
         numbering_tpl = dev.get("numbering", "{n:02d}")
@@ -240,6 +263,12 @@ def build_discipline(src_doc, out_doc, disc_name: str, cfg: Rules,
                 continue
             pts = place_devices(room.polygon, n, mode, inset,
                                 float(cfg.get("_draw_per_m", 1.0) or 1.0))
+            # kapı karsisina / kolon icine cihaz koyma
+            if doors or columns:
+                pts = obs.filter_points(pts, doors, columns,
+                                        float(cfg.get("_draw_per_m", 1.0) or 1.0))
+                if not pts:
+                    continue
             for p in pts:
                 rot = camera_rotation(p, room.polygon) if dtype == "kamera" else 0.0
                 tag = counter(room.name)
@@ -250,7 +279,7 @@ def build_discipline(src_doc, out_doc, disc_name: str, cfg: Rules,
                 col = colors.get("switch") if dtype == "anahtar" else colors.get("device", 7)
                 _insert_device(out_doc, msp, symbol, p, lay, col, tag=tag,
                                rotation=rot, layer_text=layers.get("text"),
-                               scale=float(cfg.get("_draw_per_m", 1.0) or 1.0))
+                               scale=_block_scale(symbol_lib, symbol, dtype, u))
 
     # --- baglanti cizgileri ---
     if dc.get("routing", {}).get("enabled", True) and plan.panels and plan.devices:
@@ -316,6 +345,21 @@ def _schedule_origin(src_doc, rooms: list[Room], scale: float = 1.0) -> Vec2:
         ys = [p[1] for r in rooms for p in r.polygon.points]
         return (max(xs) + 5.0 * scale, max(ys))
     return (0.0, 0.0)
+
+
+def _block_scale(symbol_lib, block: str, device_type: str, draw_per_m: float) -> float:
+    """Sembol blogunun cizime olcek katsayisi.
+
+    Kullanici kutuphanesindeki blok icin blok boyutu ile tipik cihaz boyu
+    karsilastirilir (kutuphane m/cm/mm fark etmez). CAD_* bloklar metre
+    tanimlidir, bu yuzden draw_per_m ile olceklenir.
+    """
+    if symbol_lib is not None:
+        try:
+            return symbol_lib.block_scale(block, device_type, draw_per_m)
+        except Exception:
+            pass
+    return draw_per_m
 
 
 def _insert_device(doc, msp, block: str, pos: Vec2, layer: str, color: int,

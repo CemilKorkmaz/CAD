@@ -21,6 +21,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--output", "-o", required=True,
                    help="Cikti klasoru")
     p.add_argument("--rules", help="Kural tablosu (JSON). Verilmezse varsayilan + ogrenme")
+    p.add_argument("--symbols",
+                   help="Sembol kütüphanesi (DWG/DXF): cihazlar bu bloklardan kullanilir")
     p.add_argument("--disciplines", nargs="*", default=DEFAULT_DISCIPLINES,
                    help="Uretilecek disiplinler (varsayilan: priz data yangin anons "
                         "aydinlatma cctv zayif)")
@@ -51,6 +53,7 @@ def main(argv: list[str] | None = None) -> int:
             rules_path=args.rules,
             disciplines=args.disciplines,
             learn=not args.no_learn,
+            symbols_path=args.symbols,
             want_dwg=not args.dxf_only,
             progress=progress,
         )

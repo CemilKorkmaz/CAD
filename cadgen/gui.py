@@ -58,6 +58,7 @@ class App(tk.Tk):
         self.arch_var = tk.StringVar()
         self.out_var = tk.StringVar()
         self.rules_var = tk.StringVar()
+        self.symbols_var = tk.StringVar()
         self.learn_var = tk.BooleanVar(value=True)
         self.dwg_var = tk.BooleanVar(value=True)
         self.disc_vars: dict[str, tk.BooleanVar] = {
@@ -146,6 +147,7 @@ class App(tk.Tk):
             ("Mimari proje (DWG/DXF):", self.arch_var, "file"),
             ("Çıktı klasörü:", self.out_var, "dir"),
             ("Kural tablosu (JSON, opsiyonel):", self.rules_var, "json"),
+            ("Sembol kütüphanesi (DWG/DXF, opsiyonel):", self.symbols_var, "file"),
         ]
         for i, (label, var, tip) in enumerate(rows):
             ttk.Label(kutu, text=label, style="Panel.TLabel").grid(
@@ -350,6 +352,7 @@ class App(tk.Tk):
                 res = run_pipeline(
                     reference=ref, architecture=arch, output_dir=out,
                     rules_path=self.rules_var.get().strip() or None,
+                    symbols_path=self.symbols_var.get().strip() or None,
                     disciplines=discs, learn=self.learn_var.get(),
                     want_dwg=self.dwg_var.get(),
                     progress=lambda m, f: self._queue.put(("progress", m, f)),
