@@ -34,6 +34,15 @@ CADGen — referans BricsCAD projesinden öğrenip mimari projeye **7 ayrı disi
 - **En kesin yol:** DWG'yi BricsCAD'te açıp **DXF** kaydedin (File > Save As > DXF).
 - Çıktı: ODA kuruluysa `.dwg`, değilse `.dxf` üretilir (ekranda belirtilir).
 
+## Türkiye mevzuatı + yeni arayüz
+
+- **Yeni arayüz:** sekmeler — 📁 Girdiler, ⚙️ Kurallar, ▶️ Çalıştır, 📖 Talimatlar
+- **Talimatlar sekmesi:** her disiplin için Türkiye mevzuatı kılavuzu
+  (ETY, Yangın Yönetmeliği 2007/2028, TS EN 54, TS EN 50173, TS EN 62676)
+- **Kurallar sekmesi:** disiplin bazlı kilit kurallar + JSON düzenleyici
+- **Çıktıya "Uygulama Notları"** bloğu eklenir
+- Performans: uzamsal indeks sayesinde büyük projelerde öğrenme saniyeler içinde
+
 ## Bu sürümde
 
 - Tek dosya Windows exe + macOS `.app` paketi
