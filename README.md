@@ -155,6 +155,32 @@ cadgen/
 pytest -q
 ```
 
+## Türkiye mevzuatı ve talimatlar
+
+Program, yerleşim kararlarını aşağıdaki Türkiye kaynaklarına dayandırır ve
+arayüzün **Talimatlar** sekmesinde bunları disiplin bazında açıklar:
+
+| Disiplin | Dayanak |
+|---|---|
+| Priz / Güç | Elektrik İç Tesisat Yönetmeliği (ETY), Elektrik Tesisatı Genel Teknik Şartnamesi |
+| Aydınlatma | ETY, Genel Teknik Şartnamesi (110/190 cm, 12 W/m², 9 armatür/hat) |
+| Yangın | Binaların Yangından Korunması Yönetmeliği (2007) m.75-76; yeni Bina Yangın Yönetmeliği (2028) |
+| Anons | Yangın Yönetmeliği + TS EN 54-3 |
+| Data | TS EN 50173 (bilişim altyapısı) |
+| CCTV | TS EN 62676 |
+| Zayıf akım | Genel Teknik Şartnamesi, TS EN 50173 |
+
+**Kural özeti:** Priz 40 cm; anahtar 110 cm; aplik 190 cm; 20 m² üzeri
+salon/mutfakta en az 2 priz hattı; priz hattında en fazla 7 priz; yangın butonu
+kaçış yollarında, 60 m erişim ve 110-130 cm yükseklik; duman dedektörü
+~60-70 m² kapsama.
+
+Her çıktı çizimine, ilgili disiplinin kısa **Uygulama Notları** bloğu da
+eklenir (isteye bağlı: kural tablosunda `notes_in_drawing: false`).
+
+> **Uyarı:** Bu program bir yardımcı üretim aracıdır. Nihai proje kararları
+> için güncel mevzuat metni ve onay mühendisi kontrolü esastır.
+
 ## DWG mi DXF mi? (önemli)
 
 Program **DXF** dosyalarıyla doğrudan, ek program olmadan çalışır. **DWG**

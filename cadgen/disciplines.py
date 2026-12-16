@@ -16,6 +16,7 @@ from .placement import camera_rotation, place_devices
 from .rooms import Room, detect_rooms
 from .routing import Route, build_routes, total_length
 from .rules import Rules, resolve_count
+from . import regulations
 from .schedule import ScheduleData, ScheduleRow, draw_schedule
 from .symbols import ensure_symbols
 
@@ -276,7 +277,31 @@ def build_discipline(src_doc, out_doc, disc_name: str, cfg: Rules,
         draw_schedule(msp, sd, _origin, layer=layers.get("text", layers["device"]),
                       color=colors.get("text", 7))
 
+    # Türkiye mevzuatı kısa "Uygulama Notları" (istege bagli)
+    if dc.get("notes_in_drawing", True):
+        notes = regulations.notes_for(disc_name)
+        if notes:
+            x0, y0 = _origin
+            _add_notes(msp, (x0, y0 - 1.2),
+                       f"{dc.get('title', disc_name)} — UYGULAMA NOTLARI",
+                       notes, layers.get("text", layers["device"]),
+                       colors.get("text", 7))
+
     return plan
+
+
+def _add_notes(msp, origin: Vec2, title: str, notes: list[str],
+               layer: str, color: int) -> None:
+    """Ciktiya kisa yonetmelik notu metni ekler (MTEXT)."""
+    try:
+        mt = msp.add_mtext(
+            "\n".join([title, ""] + [f"• {n}" for n in notes]),
+            dxfattribs={"layer": layer, "color": color, "char_height": 0.16},
+        )
+        mt.dxf.insert = origin
+        mt.dxf.attachment_point = 7  # sol alt
+    except Exception:
+        pass
 
 
 def _schedule_origin(src_doc, rooms: list[Room]) -> Vec2:
