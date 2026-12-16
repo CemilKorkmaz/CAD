@@ -60,6 +60,29 @@ Depoda örnek olarak yüklenen 4 DWG + 1 DXF kat planı üzerinde denendi
   yangın/CCTV disiplinlerinde bellek taşması vardı).
 - 20 test (birim/ölçek + mm uçtan uca dahil) geçer.
 
+## Gerçek projede bulunan 3 kök sorun
+
+18,6 MB'lık Revit/AAC kat planı (3.733 varlık, 85 oda, `$INSUNITS=0`) üzerinde:
+
+1. **Birim:** koordinatlar **santimetre**ydi, program mm sanıyordu. Artık oda
+   alan etiketi (`m²`) ile kapalı çokgen alanı karşılaştırılır; duvar/kapı
+   ölçülerine göre skor da yapılır.
+2. **Oda algılama:** program her kapalı kareyi odaya çeviriyordu. Artık oda adı
+   doğrudan projedeki `mahal` (Revit *Space*) blok niteliğinden okunur; etiketsiz
+   çokgenler, `trace_*`/`area` boşlukları, `TAVANDA DELİK`/`… İZİ` gibi etiketler
+   oda sayılmaz. 67 gerçek oda bulunuyor.
+3. **Yerleşim:** cihazlar artık **kapı açıklıklarının 30 cm ötesine** ve
+   **kolonların dışına** konur; %97-100 oda sınırı içinde kalıyor.
+
+Ayrıca:
+
+- **Sembol kütüphanesi** (`--symbols semboller.dwg`): cihazlar kendi
+  `CAD_PRIZ` gibi yer tutucular yerine kütephane bloklarıyla çizilir; eşleşme
+  blok adından, ölçek ise blok/gerçek boy karşılaştırmasından kendiliğinden.
+- Türkçe karakter düzeltmesi: `KORİDOR`, `OFİS`, `ELEKTRİK ODASI` artık doğru
+  tipleşiyor.
+- 28 test geçer.
+
 ## Bu sürümde
 
 - Tek dosya Windows exe + macOS `.app` paketi
