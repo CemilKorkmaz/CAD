@@ -29,6 +29,35 @@ ROOM_TYPE_KEYWORDS: dict[str, list[str]] = {
     "merdiven": ["merdiven", "sahnis", "şaft"],
     "pano": ["pano", "elektrik odası", "elektrik odasi", "güç odası", "guc odasi"],
     "depo_makine": ["makine odası", "makine odasi", "kazan", "klima", "jeneratör"],
+    # İngilizce / AAC-Revit etiketleri (Türkiye'deki uluslararası ofis çıktıları)
+    "bedroom_en": ["bedroom", "bed room", "bed"],
+    "bath_en": ["bathroom", "bath", "toilet", "wc", "shower"],
+    "kitchen_en": ["kitchen", "cook"],
+    "living_en": ["living", "lounge", "family room", "sitting"],
+    "office_en": ["office", "study room", "work"],
+    "corridor_en": ["corridor", "hallway", "hall", "lobby", "foyer", "circulation"],
+    "meeting_en": ["meeting", "conference"],
+    "storage_en": ["storage", "store room", "archive", "shelf"],
+    "wc_en": ["wc", "restroom", "toilet"],
+    "balcony_en": ["balcony", "terrace"],
+    "stair_en": ["stair", "ramp", "rampa"],
+    "otopark": ["otopark", "park", "garage", "araç", "arac"],
+    "mahalle": ["mahal", "mahall"],
+}
+
+# İngilizce anahtar kelimeleri Türkçe oda tiplerine eşler (tek tip tutmak icin)
+_EN_TO_TR: dict[str, str] = {
+    "bedroom_en": "yatak",
+    "bath_en": "banyo",
+    "kitchen_en": "mutfak",
+    "living_en": "salon",
+    "office_en": "ofis",
+    "corridor_en": "koridor",
+    "meeting_en": "toplanti",
+    "storage_en": "depo",
+    "wc_en": "wc",
+    "balcony_en": "balkon",
+    "stair_en": "merdiven",
 }
 
 
@@ -77,7 +106,7 @@ def infer_room_type(label: str) -> str:
             if kw in low and len(kw) > best_len:
                 best = rtype
                 best_len = len(kw)
-    return best
+    return _EN_TO_TR.get(best, best)
 
 
 def _entity_points(e) -> list[Vec2] | None:
@@ -124,7 +153,8 @@ def _text_content(e) -> str:
 def detect_rooms(doc: ezdxf.document.Drawing,
                  min_area: float = 0.5,
                  max_area: float = 10_000.0,
-                 candidate_layers: set[str] | None = None) -> list[Room]:
+                 candidate_layers: set[str] | None = None,
+                 area_scale: float = 1.0) -> list[Room]:
     """Modelspace'ten oda cokgenlerini ve etiketlerini tespit eder.
 
     - Kapali LWPOLYLINE / POLYLINE / CIRCLE aday oda sinirlaridir.
@@ -153,13 +183,17 @@ def detect_rooms(doc: ezdxf.document.Drawing,
             if content:
                 texts.append((_text_position(e), content, layer))
 
+    # min_area/max_area metrekare cinsindendir; cizim birimine cevir
+    k = float(area_scale) ** 2 if area_scale else 1.0
+    mn = min_area / k
+    mx = max_area / k
     cands: list[tuple[Polygon, str]] = []
     for pts, layer in polys:
         try:
             poly = Polygon(pts)
         except ValueError:
             continue
-        if min_area <= poly.area <= max_area:
+        if mn <= poly.area <= mx:
             cands.append((poly, layer))
 
     if not cands:
@@ -225,7 +259,15 @@ class _Grid:
     """Oda sinir kutulari icin uniform ızgara (hizli aday secimi)."""
 
     def __init__(self, boxes: list[tuple[float, float, float, float]],
-                 areas: list[float] | None = None, cell: float = 25.0):
+                 areas: list[float] | None = None, cell: float | None = None):
+        # Hucre boyutu verilmezse kapsama alaninin goreseceli olmasi saglanir:
+        # aksi halde mm cinsinden cizimlerde (25 mm hucre) milyonlarca hucre
+        # olusur ve program cok yavaslar.
+        if cell is None:
+            dims = [max(x1 - x0, y1 - y0)
+                    for (x0, y0, x1, y1) in boxes if x1 > x0 and y1 > y0]
+            maks = max(dims) if dims else 1000.0
+            cell = maks / 50.0
         self.cell = max(cell, 1.0)
         self.map: dict[tuple[int, int], list[int]] = {}
         # alana gore kucukten buyuge sırala: ic ice odalarda en ozel (en

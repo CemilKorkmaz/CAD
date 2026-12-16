@@ -39,13 +39,72 @@ class PipelineResult:
 
 
 def _detect_unit_scale(doc) -> float:
-    """Cizim birimi -> metre katsayisi (INSUNITS'e gore)."""
+    """Cizim birimi -> metre katsayisi.
+
+    INSUNITS yeterli degilse (Revit/AAC cikti arsivlerinde siklikla 0 gelir)
+    koordinat boyutuna bakilir: bir kat plani metre cinsinden genelde
+    birkaç yuz m, milimetre cinsinden ise binlerce mm civaridir.
+
+    Not: ezdxf.bbox.extents() butun INSERT bloklarini recursion ile
+    tek tek ayristirir; 800+ blok iceren bir mimari plan icin bu
+    on saniyeler surer. Bunun yerine once $EXTMIN/$EXTMAX'e, sonra
+    ham (disassemble edilmemis) varlik noktalarina bakilir.
+    """
     try:
         iu = int(doc.header.get("$INSUNITS", 0) or 0)
     except Exception:
         iu = 0
-    # 1=inch 2=feet 4=mm 5=cm 6=m 7=km
-    return {1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1.0, 7: 1000.0}.get(iu, 1.0)
+    if iu in (1, 2, 4, 5, 6, 7):
+        # 1=inch 2=feet 4=mm 5=cm 6=m 7=km
+        return {1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1.0,
+                7: 1000.0}[iu]
+    # birim belirtilmemis: koordinat boyutuna gore karar
+    dim = _fast_dim(doc)
+    if dim > 1000.0:      # binlerce birim -> milimetre
+        return 0.001
+    if dim > 100.0:       # yuzlerce birim -> santimetre (nadir)
+        return 0.01
+    return 1.0
+
+
+def _fast_dim(doc) -> float:
+    """Disassemble etmeden hizli bir sekilde cizimin yaklasik boyunu verir."""
+    try:
+        mn = doc.header.get("$EXTMIN")
+        mx = doc.header.get("$EXTMAX")
+        if mn is not None and mx is not None:
+            dx = abs(float(mx[0]) - float(mn[0]))
+            dy = abs(float(mx[1]) - float(mn[1]))
+            d = max(dx, dy)
+            # ezdxf $EXTMIN/$EXTMAX'i bazen doldurmaz (devasa deger); makul
+            # disi ise varlik taramasina gec
+            if 0.0 < d < 1e7:
+                return d
+    except Exception:
+        pass
+    # $EXTMIN yoksa ham varlik noktalarindan hesapla
+    xs: list[float] = []
+    ys: list[float] = []
+    try:
+        msp = doc.modelspace()
+    except Exception:
+        return 0.0
+    for e in msp:
+        try:
+            t = e.dxftype()
+            if t == "LWPOLYLINE":
+                for p in e.get_points("xy"):
+                    xs.append(p[0]); ys.append(p[1])
+            elif t == "LINE":
+                xs.append(e.dxf.start.x); ys.append(e.dxf.start.y)
+                xs.append(e.dxf.end.x); ys.append(e.dxf.end.y)
+            elif t == "INSERT":
+                xs.append(e.dxf.insert.x); ys.append(e.dxf.insert.y)
+        except Exception:
+            continue
+    if not xs:
+        return 0.0
+    return max(max(xs) - min(xs), max(ys) - min(ys))
 
 
 def run_pipeline(reference: str | Path,
@@ -96,15 +155,20 @@ def run_pipeline(reference: str | Path,
     # 2) kurallar
     base_rules = load_rules(rules_path) if rules_path else default_rules()
     unit_scale = _detect_unit_scale(arch_doc)
+    ref_scale = _detect_unit_scale(ref_doc)
     base_rules["units"] = {0.001: "mm", 0.01: "cm", 1.0: "m",
                            0.0254: "inch", 0.3048: "ft"}.get(unit_scale, "m")
     base_rules["_area_scale"] = unit_scale ** 2
+    # yerlesim/metin boyutlari metre tanimlidir; cizim birimi / metre
+    # (mm cizim icin 1000, m cizim icin 1)
+    base_rules["_draw_per_m"] = (1.0 / unit_scale) if unit_scale else 1.0
 
     # 3) ogrenme
     if learn:
         report("Referans projeden kurallar ogreniliyor...", 0.30)
         lr = learn_reference(ref_doc, base_rules,
-                             progress=lambda m: sub(m, 0.35))
+                             progress=lambda m: sub(m, 0.35),
+                             area_scale=ref_scale)
         if progress:
             sub(f"  {len(lr.rooms)} oda bulundu; katman eslemesi ve cihaz dagilimi alindi",
                 0.38)
@@ -135,7 +199,7 @@ def run_pipeline(reference: str | Path,
     # mimari odalari bir kez hesapla (buyuk projelerde 7 disiplin x tekrar tik)
     report("Mimari proje odalari hazirlaniyor...", 0.42)
     try:
-        arch_rooms = detect_rooms(arch_doc)
+        arch_rooms = detect_rooms(arch_doc, area_scale=unit_scale)
         sub(f"  {len(arch_rooms)} oda tespit edildi", 0.44)
     except Exception as exc:
         res.messages.append(f"[UYARI] mimari oda tespiti basarisiz: {exc}")
@@ -168,6 +232,8 @@ def run_pipeline(reference: str | Path,
         saved = dwgio.save_drawing(out_doc, out_path, want_dwg=want_dwg,
                                    work_dir=work)
         res.output_files.append(saved)
+        # kablo uzunlugu cizim biriminde tutulur; metreye cevir
+        plan.total_cable_m *= unit_scale
         if saved.suffix.lower() != ".dwg":
             sub(f"    (DWG yerine {saved.suffix.upper()} yazildi: ODA File Converter yok)",
                 frac)
