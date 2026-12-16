@@ -23,6 +23,11 @@ class Polygon:
         if len(pts) < 3:
             raise ValueError("Cokgen icin en az 3 nokta gerekli")
         self.points = pts
+        xs = [p[0] for p in pts]
+        ys = [p[1] for p in pts]
+        self._bbox = (min(xs), min(ys), max(xs), max(ys))
+        self._edges = [(pts[i], pts[(i + 1) % len(pts)])
+                      for i in range(len(pts))]
 
     @property
     def closed_points(self) -> list[Vec2]:
@@ -63,9 +68,7 @@ class Polygon:
 
     @property
     def bbox(self) -> tuple[float, float, float, float]:
-        xs = [p[0] for p in self.points]
-        ys = [p[1] for p in self.points]
-        return (min(xs), min(ys), max(xs), max(ys))
+        return self._bbox
 
     @property
     def perimeter(self) -> float:
@@ -74,9 +77,7 @@ class Polygon:
 
     @property
     def edges(self) -> list[tuple[Vec2, Vec2]]:
-        pts = self.points
-        n = len(pts)
-        return [(pts[i], pts[(i + 1) % n]) for i in range(n)]
+        return list(self._edges)
 
     def contains(self, p: Vec2, tol: float = 1e-9) -> bool:
         """Ray casting ile nokta ic testi (once hizli bbox elimesi)."""
@@ -85,11 +86,7 @@ class Polygon:
         if x < x0 - tol or x > x1 + tol or y < y0 - tol or y > y1 + tol:
             return False
         inside = False
-        pts = self.points
-        n = len(pts)
-        for i in range(n):
-            x1, y1 = pts[i]
-            x2, y2 = pts[(i + 1) % n]
+        for (x1, y1), (x2, y2) in self._edges:
             # kenar uzerinde mi
             if _point_on_segment(p, (x1, y1), (x2, y2), tol):
                 return True
@@ -100,44 +97,56 @@ class Polygon:
         return inside
 
     def inset_points(self, count: float, inset: float = 0.15,
-                     min_corner_gap: float = 0.35) -> list[Vec2]:
+                     min_corner_gap: float = 0.35,
+                     scale: float = 1.0) -> list[Vec2]:
         """Duvar boyunca esit aralikli, iceriye inset edilmis noktalar.
 
         count adet nokta; kose bosluklarina dikkat eder.
+        inset/min_corner_gap metre cinsindendir; scale = cizim birimi /
+        metre (mm cizimlar icin 1000).
         """
         if count <= 0:
             return []
         per = self.perimeter
         if per <= 1e-9:
             return []
+        inset_u = inset * scale
+        gap_u = min_corner_gap * scale
         step = per / count
         out: list[Vec2] = []
         for k in range(count):
             target = (k + 0.5) * step
             p, normal = _point_at_distance(self, target)
             # kose yakinligi: gerekirse ileri sar
-            v = _shift_from_corners(self, p, min_corner_gap)
+            v = _shift_from_corners(self, p, gap_u)
             if v is not None:
                 p = v
-            out.append((p[0] + normal[0] * inset, p[1] + normal[1] * inset))
+            out.append((p[0] + normal[0] * inset_u, p[1] + normal[1] * inset_u))
         return out
 
     def interior_points(self, count: int, margin: float = 0.35,
-                        min_spacing: float = 0.5) -> list[Vec2]:
+                        min_spacing: float = 0.5,
+                        scale: float = 1.0) -> list[Vec2]:
         """Cokgen icine dagitilmis count adet nokta (uzaklastirma / farthest-point).
 
         Tavan cihazlari (dedektor, hoparlor, kamera, armatur) icin.
+        margin/min_spacing metre cinsindendir; scale = cizim birimi / metre.
         """
         if count <= 0:
             return []
         x0, y0, x1, y1 = self.bbox
-        # aday izgara
-        step = max(min_spacing, min(1.0, max(x1 - x0, y1 - y0) / 40.0))
+        # aday izgara (cizim biriminde)
+        m = margin * scale
+        x0 += m; y0 += m; x1 -= m; y1 -= m
+        step = max(min_spacing * scale,
+                   min(1.0 * scale, max(x1 - x0, y1 - y0) / 40.0))
+        if step <= 0:
+            return [self.centroid][:count]
         cands: list[Vec2] = []
-        y = y0 + margin
-        while y <= y1 - margin:
-            x = x0 + margin
-            while x <= x1 - margin:
+        y = y0
+        while y <= y1:
+            x = x0
+            while x <= x1:
                 if self.contains((x, y)):
                     cands.append((x, y))
                 x += step

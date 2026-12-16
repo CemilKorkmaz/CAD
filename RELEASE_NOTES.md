@@ -43,6 +43,23 @@ CADGen — referans BricsCAD projesinden öğrenip mimari projeye **7 ayrı disi
 - **Çıktıya "Uygulama Notları"** bloğu eklenir
 - Performans: uzamsal indeks sayesinde büyük projelerde öğrenme saniyeler içinde
 
+## Gerçek Revit/AAC projeleriyle kalibrasyon
+
+Depoda örnek olarak yüklenen 4 DWG + 1 DXF kat planı üzerinde denendi
+(18,6 MB'lık DXF: 3.733 varlık, 57 katman, 31 oda, mm koordinat, `$INSUNITS=0`):
+
+- **Birim tespiti:** `$INSUNITS=0` olsa bile koordinat boyutundan mm kararı
+  verilir; kablo uzunlukları metre olarak raporlanır.
+- **Ölçekli yerleştirme:** priz/anahtar/sembol/masa boyutları cizim birimine
+  çevrilir; mm planında semboller 1000 ile ölçeklenir, prizler duvarın 15 cm
+  içine yerleşir.
+- **İngilizce/AAC adları:** `bedroom_en`, `bath_en`, `kitchen_en`, `living_en`,
+  `office_en`, `corridor_en`, `wc_en`, `stair_en` … Türkçe oda tiplerine
+  eşlenir.
+- **Performans:** 7 disiplin çıktısı ~20 saniye (düzeltmeden önce ~5 dk ve
+  yangın/CCTV disiplinlerinde bellek taşması vardı).
+- 20 test (birim/ölçek + mm uçtan uca dahil) geçer.
+
 ## Bu sürümde
 
 - Tek dosya Windows exe + macOS `.app` paketi

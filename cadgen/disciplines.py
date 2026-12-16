@@ -150,6 +150,8 @@ def build_discipline(src_doc, out_doc, disc_name: str, cfg: Rules,
     """
     dc = cfg["disciplines"][disc_name]
     ov = overrides or {}
+    # metre tanimli sabitleri cizim birimine cevir (mm icin 1000)
+    u = float(cfg.get("_draw_per_m", 1.0) or 1.0)
     layers = dict(dc.get("layers", {}))
     colors = dict(dc.get("colors", {}))
     # kural tablosundan gelen degisiklikler (ogrenme/disiplin bazli)
@@ -219,7 +221,7 @@ def build_discipline(src_doc, out_doc, disc_name: str, cfg: Rules,
         _insert_device(out_doc, msp, panel_block, ppos, layers["panel"],
                        colors.get("panel", 7),
                        tag=tag, rotation=0.0, layer_text=layers.get("text"),
-                       scale=0.001 if cfg.get("units") == "mm" else 1.0)
+                       scale=float(cfg.get("_draw_per_m", 1.0) or 1.0))
 
     # --- cihaz yerlesimi ---
     for dev in dc.get("devices", []):
@@ -236,7 +238,8 @@ def build_discipline(src_doc, out_doc, disc_name: str, cfg: Rules,
                 n = resolve_count(dev, room.room_type, room.polygon.area * (cfg.get("_area_scale", 1.0)))
             if n <= 0:
                 continue
-            pts = place_devices(room.polygon, n, mode, inset)
+            pts = place_devices(room.polygon, n, mode, inset,
+                                float(cfg.get("_draw_per_m", 1.0) or 1.0))
             for p in pts:
                 rot = camera_rotation(p, room.polygon) if dtype == "kamera" else 0.0
                 tag = counter(room.name)
@@ -246,7 +249,8 @@ def build_discipline(src_doc, out_doc, disc_name: str, cfg: Rules,
                 lay = layers.get("switch") if dtype == "anahtar" else layers["device"]
                 col = colors.get("switch") if dtype == "anahtar" else colors.get("device", 7)
                 _insert_device(out_doc, msp, symbol, p, lay, col, tag=tag,
-                               rotation=rot, layer_text=layers.get("text"))
+                               rotation=rot, layer_text=layers.get("text"),
+                               scale=float(cfg.get("_draw_per_m", 1.0) or 1.0))
 
     # --- baglanti cizgileri ---
     if dc.get("routing", {}).get("enabled", True) and plan.panels and plan.devices:
@@ -273,30 +277,31 @@ def build_discipline(src_doc, out_doc, disc_name: str, cfg: Rules,
             ("Toplam kablo", f"{plan.total_cable_m:.1f} m"),
         ]
         plan.schedule = sd
-        _origin = _schedule_origin(src_doc, rooms)
+        _origin = _schedule_origin(src_doc, rooms, u)
         draw_schedule(msp, sd, _origin, layer=layers.get("text", layers["device"]),
-                      color=colors.get("text", 7))
+                      color=colors.get("text", 7), scale=u)
 
     # Türkiye mevzuatı kısa "Uygulama Notları" (istege bagli)
     if dc.get("notes_in_drawing", True):
         notes = regulations.notes_for(disc_name)
         if notes:
             x0, y0 = _origin
-            _add_notes(msp, (x0, y0 - 1.2),
+            _add_notes(msp, (x0, y0 - 1.2 * u),
                        f"{dc.get('title', disc_name)} — UYGULAMA NOTLARI",
                        notes, layers.get("text", layers["device"]),
-                       colors.get("text", 7))
+                       colors.get("text", 7), scale=u)
 
     return plan
 
 
 def _add_notes(msp, origin: Vec2, title: str, notes: list[str],
-               layer: str, color: int) -> None:
+               layer: str, color: int, scale: float = 1.0) -> None:
     """Ciktiya kisa yonetmelik notu metni ekler (MTEXT)."""
     try:
         mt = msp.add_mtext(
             "\n".join([title, ""] + [f"• {n}" for n in notes]),
-            dxfattribs={"layer": layer, "color": color, "char_height": 0.16},
+            dxfattribs={"layer": layer, "color": color,
+                        "char_height": 0.16 * scale},
         )
         mt.dxf.insert = origin
         mt.dxf.attachment_point = 7  # sol alt
@@ -304,12 +309,12 @@ def _add_notes(msp, origin: Vec2, title: str, notes: list[str],
         pass
 
 
-def _schedule_origin(src_doc, rooms: list[Room]) -> Vec2:
+def _schedule_origin(src_doc, rooms: list[Room], scale: float = 1.0) -> Vec2:
     """Cizim listesi icin bos alan baslangici (mimari disinda, sagda)."""
     if rooms:
         xs = [p[0] for r in rooms for p in r.polygon.points]
         ys = [p[1] for r in rooms for p in r.polygon.points]
-        return (max(xs) + 5.0, max(ys))
+        return (max(xs) + 5.0 * scale, max(ys))
     return (0.0, 0.0)
 
 
@@ -328,18 +333,18 @@ def _insert_device(doc, msp, block: str, pos: Vec2, layer: str, color: int,
     except Exception:
         pass
     try:
-        s = 0.001 if scale == 0.001 else 1.0
-        ins.dxf.xscale = s
-        ins.dxf.yscale = s
+        ins.dxf.xscale = scale
+        ins.dxf.yscale = scale
     except Exception:
         pass
     if tag and layer_text:
-        _add_label(doc, msp, pos, tag, layer_text, color)
+        _add_label(doc, msp, pos, tag, layer_text, color, scale)
 
 
-def _add_label(doc, msp, pos: Vec2, text: str, layer: str, color: int):
+def _add_label(doc, msp, pos: Vec2, text: str, layer: str, color: int,
+               scale: float = 1.0):
     # etiketin cam referansini etkilememesi icin text'i oda disina kaydir
     t = msp.add_text(text, dxfattribs={"layer": layer, "color": color,
-                                       "height": 0.25})
-    t.set_placement((pos[0] + 0.35, pos[1] + 0.35),
+                                       "height": 0.25 * scale})
+    t.set_placement((pos[0] + 0.35 * scale, pos[1] + 0.35 * scale),
                     align=TextEntityAlignment.LEFT)

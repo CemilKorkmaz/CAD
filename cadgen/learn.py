@@ -158,7 +158,7 @@ def learn_layers(doc, rules: Rules | None = None) -> tuple[dict[str, str], dict[
 
 
 def learn_reference(doc, rules: Rules | None = None,
-                    progress=None) -> LearnResult:
+                    progress=None, area_scale: float = 1.0) -> LearnResult:
     """Referans proje uzerinden katman esleme + oda tipi/cihaz dagilimi ogrenir."""
     rules = rules or default_rules()
     res = LearnResult()
@@ -167,7 +167,7 @@ def learn_reference(doc, rules: Rules | None = None,
     # oda algilama
     if progress:
         progress("  oda/plan sinirlari bulunuyor (uzamsal indeks ile)...")
-    res.rooms = detect_rooms(doc)
+    res.rooms = detect_rooms(doc, area_scale=area_scale)
     if progress:
         progress(f"  {len(res.rooms)} oda bulundu; cihazlar odalara dagitiliyor...")
     if not res.rooms:

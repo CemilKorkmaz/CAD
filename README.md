@@ -129,6 +129,27 @@ göre tipleştirilir (`salon`, `mutfak`, `yatak`, `banyo`, `wc`, `ofis`,
 `toplantı`, `koridor`, `giriş`, `pano`, `depo` …). Liste `cadgen/rooms.py`
 içinde genişletilebilir.
 
+## Birimler (mm / metre) ve Revit-AAC çıktıları
+
+Mimari yazılımların (Revit, BricsCAD BIM/AAC) DXF çıktılarında koordinatlar
+**milimetre** cinsindendir ve `$INSUNITS` değeri çoğu zaman `0` (belirtilmemiş)
+gelir. Program bunu otomatik çözer:
+
+- Önce `$INSUNITS`'e bakar; anlamlı değilse `$EXTMIN`/`$EXTMAX` ve ham varlık
+  noktalarından çizimin yaklaşık boyutunu ölçer (binlerce birim → mm).
+- Yerleştirme sabitleri (duvar boşluğu, tavan kenar payı, sembol ölçeği, yazı
+  yüksekliği, malzeme tablosu) **metre** tanımlıdır; çizim birimine
+  (`_draw_per_m`, mm için 1000) çevrilir. Böylece mm çizimlerde prizler duvarın
+  15 cm içinde, semboller görünür boyutta ve tablolar okunur olur.
+- Kablo uzunlukları her zaman **metre** olarak raporlanır (çıktı çiziminde mm
+  olsa bile).
+
+Katman/oda adları için Türkçe anahtar kelimelere ek olarak İngilizce/AAC adları
+da tanınır (`bedroom_en→yatak`, `bath_en→banyo`, `kitchen_en→mutfak`,
+`living_en→salon`, `office_en→ofis`, `corridor_en→koridor`, `wc_en→wc`,
+`stair_en→merdiven` …). Eşleme `cadgen/rooms.py` içindeki `ROOM_TYPE_KEYWORDS`
+ve `_EN_TO_TR` tablosunda genişletilebilir.
+
 ## Mimari
 
 ```
@@ -202,6 +223,11 @@ gereklidir (DWG→DXF çevirir).
 Büyük projelerde (100.000+ çizim öğesi, yüzlerce oda) öğrenme ve yerleştirme
 **uzamsal indeks** (hücre ızgarası) ile yapılır; öğrenme genellikle birkaç
 saniye sürer. Mimari taban her disiplin çıktısına ayrı aktarılır.
+
+Gerçek bir 18,6 MB'lık Revit/AAC kat planında (3.733 varlık, 31 oda, mm
+koordinat, `$INSUNITS=0`) tüm **7 disiplin çıktısı ~20 saniye** sürmektedir.
+Ölçek/ızgara düzeltmeleri öncesinde aynı iş yükü ~5 dakika ve bazı disiplinler
+bellek taşması nedeniyle üretilemiyordu.
 
 ## Çalışma süresi / takılma sorunu
 
